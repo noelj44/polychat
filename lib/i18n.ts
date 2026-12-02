@@ -1,11 +1,14 @@
 import type { LangCode } from "./languages";
 
-/** UI language: German for German speakers, English for everyone else. */
-export type UiLang = "de" | "en";
+/** UI language: German and Turkish get their own UI, everyone else English. */
+export type UiLang = "de" | "en" | "tr";
 
 export function uiLangFor(lang: LangCode | null | undefined): UiLang {
-  return lang === "de" ? "de" : "en";
+  return lang === "de" || lang === "tr" ? lang : "en";
 }
+
+/** Locale for date/time formatting; English UI falls back to the browser's locale. */
+export const UI_LOCALE: Record<UiLang, string | undefined> = { de: "de-DE", en: undefined, tr: "tr-TR" };
 
 const de = {
   appTagline: "Schreib in deiner Sprache – alle anderen lesen in ihrer.",
@@ -119,5 +122,60 @@ const en: Dict = {
   changeLang: "Change target language",
 };
 
-export const STRINGS: Record<UiLang, Dict> = { de, en };
+const tr: Dict = {
+  appTagline: "Sen kendi dilinde yaz – herkes kendi dilinde okusun.",
+  yourName: "Adın",
+  yourNamePh: "ör. Ayşe",
+  roomName: "Oda adı",
+  roomNamePh: "ör. aile-2026",
+  roomPin: "Oda PIN'i",
+  roomPinPh: "en az 4 karakter",
+  showPin: "PIN'i göster",
+  hidePin: "PIN'i gizle",
+  yourLang: "Dilin",
+  join: "Odaya gir",
+  joining: "Bağlanıyor…",
+  privacyNote:
+    "Oda adı ve PIN birlikte gizli bir anahtar oluşturur. Mesajları yalnızca ikisini de bilenler okuyabilir. Oda adı ve PIN hiçbir zaman açık metin olarak saklanmaz.",
+  invitePrefilled: "Davet edildin – sana verilen PIN'i girmen yeterli.",
+  errName: "Lütfen adını gir.",
+  errRoom: "Lütfen bir oda adı gir.",
+  errPin: "PIN en az 4 karakter olmalı.",
+  errCrypto: "Tarayıcın gerekli şifrelemeyi desteklemiyor (HTTPS gerekli).",
+  notConfigured: "Firebase yapılandırılmamış. Bkz. README → Zugangsdaten.",
+  copyInvite: "Davet bağlantısını kopyala",
+  inviteCopied: "Bağlantı kopyalandı – PIN'i ayrıca gönder!",
+  copyFailed: "Kopyalanamadı",
+  muteOn: "Sesleri kapat",
+  muteOff: "Sesleri aç",
+  leave: "Odadan çık",
+  leaveConfirm: "Odadan gerçekten çıkmak istiyor musun? Sohbet geçmişi odada kalır.",
+  messagePh: "Mesaj",
+  send: "Gönder",
+  translating: "Çevriliyor…",
+  showOriginal: "Orijinali göster",
+  hideOriginal: "Orijinali gizle",
+  original: "Orijinal",
+  translationFailed: "Çeviri şu an yapılamıyor – orijinal gösteriliyor.",
+  translationLimited: "Limit doldu – orijinal gösteriliyor.",
+  retry: "Tekrar dene",
+  scrollDown: "En alta git",
+  emptyTitle: "Henüz mesaj yok",
+  emptyText: "Davet bağlantısını ve PIN'i paylaş – sonra sohbet başlayabilir.",
+  today: "Bugün",
+  yesterday: "Dün",
+  connecting: "Bağlanıyor…",
+  offline: "Çevrimdışısın – bağlantı gelince mesajların gönderilecek.",
+  sendFailed: "Mesaj gönderilemedi.",
+  loadFailed: "Mesajlar yüklenemedi.",
+  you: "Sen",
+  installTitle: "Uygulama olarak yükle",
+  installIos: "Alttaki “Paylaş” simgesine, ardından “Ana Ekrana Ekle”ye dokun.",
+  installAndroid: "Tarayıcı menüsünü ⋮ aç ve “Uygulamayı yükle”yi seç.",
+  installButton: "Yükle",
+  close: "Kapat",
+  changeLang: "Hedef dili değiştir",
+};
+
+export const STRINGS: Record<UiLang, Dict> = { de, en, tr };
 export type Strings = Dict;

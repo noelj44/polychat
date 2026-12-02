@@ -1,4 +1,5 @@
-// End-to-end test: 3 parallel mobile browser sessions in one room (A: de, C: de, B: en).
+// End-to-end test: 3 parallel mobile browser sessions in one room (A: de, C: de, B: tr).
+// German ↔ Turkish is the primary language pair; B later switches tr → en.
 // Usage: node scripts/e2e.mjs <base-url> [screenshot-dir]
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -20,7 +21,10 @@ function check(name, cond, info = "") {
   console.log(`${cond ? "✓" : "✗"} ${name}${info ? ` (${info})` : ""}`);
 }
 
-const browser = await chromium.launch();
+// In sandboxed CI/cloud environments outbound traffic may have to go through HTTPS_PROXY.
+const isLocal = /localhost|127\.0\.0\.1/.test(base);
+const proxy = !isLocal && process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY } : undefined;
+const browser = await chromium.launch(proxy ? { proxy } : {});
 
 async function session(label, name, lang, { shot } = {}) {
   const ctx = await browser.newContext({ ...device, permissions: ["clipboard-read", "clipboard-write"] });
@@ -113,10 +117,12 @@ async function layoutCheck(s, name) {
 // ---------------------------------------------------------------- run
 const A = await session("A(de)", "Anna", "de", { shot: "01-join-A.png" });
 const C = await session("C(de)", "Carl", "de");
-const B = await session("B(en)", "Ben", "en");
+const B = await session("B(tr)", "Burak", "tr");
+const trUi = await B.page.getAttribute('[data-testid="composer-input"]', "placeholder");
+check("B (tr) gets the Turkish UI", trUi === "Mesaj", String(trUi));
 await layoutCheck(A, "empty chat");
 
-// 1) German message from A → B (en) gets a translation, C (de) gets no API call
+// 1) German message from A → B (tr) gets a translation, C (de) gets no API call
 const deText = "Hallo zusammen! Wie geht es euch heute?";
 const before = { A: A.apiCalls, C: C.apiCalls };
 await sendMessage(A, deText);
@@ -125,7 +131,7 @@ check("realtime: B receives A's message < 2 s", latB < 2000, `${latB} ms`);
 check("realtime: C receives A's message < 2 s", latC < 2000, `${latC} ms`);
 const bState = await waitTranslated(B, deText);
 check(
-  "B (en) sees A's message translated",
+  "B (tr) sees A's message translated to Turkish",
   bState?.state === "done" && Boolean(bState.main) && bState.main !== deText,
   JSON.stringify(bState?.main),
 );
@@ -135,13 +141,13 @@ check("C (de) shows original, no translation needed", cState?.state === "none" &
 check("same language → no API call (C)", C.apiCalls === before.C, `${C.apiCalls - before.C} calls`);
 check("own message → no API call (A)", A.apiCalls === before.A, `${A.apiCalls - before.A} calls`);
 
-// 2) English reply from B → A (de) sees German
-const enText = "Great, thanks! See you tomorrow at the station.";
-await sendMessage(B, enText);
-const latA = await waitForText(A, enText);
+// 2) Turkish reply from B (typed without special characters) → A (de) sees German
+const trText = "Tesekkurler canim! Yarin istasyonda gorusuruz 🚉";
+await sendMessage(B, trText);
+const latA = await waitForText(A, trText);
 check("realtime: A receives B's reply < 2 s", latA < 2000, `${latA} ms`);
-const aState = await waitTranslated(A, enText);
-check("A (de) sees B's reply translated", aState?.state === "done" && Boolean(aState.main) && aState.main !== enText, JSON.stringify(aState?.main));
+const aState = await waitTranslated(A, trText);
+check("A (de) sees B's Turkish reply translated", aState?.state === "done" && Boolean(aState.main) && aState.main !== trText, JSON.stringify(aState?.main));
 
 // 3) Long unbroken text must not cause horizontal scrolling
 await sendMessage(A, "https://example.com/" + "sehr-langer-pfad-ohne-leerzeichen-".repeat(8));
@@ -151,11 +157,11 @@ await B.page.waitForTimeout(400);
 await layoutCheck(A, "chat with long message");
 await layoutCheck(B, "chat with long message");
 await A.page.screenshot({ path: `${shots}/02-chat-A-de.png` });
-await B.page.screenshot({ path: `${shots}/03-chat-B-en.png` });
+await B.page.screenshot({ path: `${shots}/03-chat-B-tr.png` });
 
 // 4) Reload B → translations come from localStorage, 0 API calls
 const cachedKeys = await B.page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("cache_")));
-check("translation cache keys cache_{id}_{lang} written", cachedKeys.length >= 2 && cachedKeys.every((k) => /^cache_.+_en$/.test(k)), cachedKeys.join(", "));
+check("translation cache keys cache_{id}_{lang} written", cachedKeys.length >= 2 && cachedKeys.every((k) => /^cache_.+_tr$/.test(k)), cachedKeys.join(", "));
 B.apiCalls = 0;
 await B.page.reload();
 await B.page.waitForSelector('[data-testid="chat-screen"]');
@@ -172,11 +178,11 @@ const sw = await B.page.evaluate(async () => {
 });
 check("service worker active and controlling the page", sw.active && sw.controlled, JSON.stringify(sw));
 
-// 6) Change target language live (B: en → es)
-await B.page.selectOption('header select', "es");
-const esState = await waitTranslated(B, deText);
-check("live language switch re-translates (B → es)", esState?.state === "done" && esState.main !== bState.main, JSON.stringify(esState?.main));
-await B.page.screenshot({ path: `${shots}/04-chat-B-es.png` });
+// 6) Change target language live (B: tr → en)
+await B.page.selectOption('header select', "en");
+const enState = await waitTranslated(B, deText);
+check("live language switch re-translates (B → en)", enState?.state === "done" && enState.main !== bState.main, JSON.stringify(enState?.main));
+await B.page.screenshot({ path: `${shots}/04-chat-B-en.png` });
 
 // 7) Header actions: invite link + toast, mute toggle
 await A.page.click('[data-testid="copy-invite"]');

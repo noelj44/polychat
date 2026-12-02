@@ -5,7 +5,7 @@ import { ChevronDown, Loader2, MessagesSquare } from "lucide-react";
 import MessageBubble from "./MessageBubble";
 import type { ChatMessage, RoomStatus } from "@/lib/useRoom";
 import type { LangCode } from "@/lib/languages";
-import type { Strings, UiLang } from "@/lib/i18n";
+import { UI_LOCALE, type Strings, type UiLang } from "@/lib/i18n";
 
 const GROUP_GAP_MS = 5 * 60 * 1000;
 
@@ -46,7 +46,7 @@ export default function MessageList({ messages, status, pendingIds, targetLang, 
   const [showJump, setShowJump] = useState(false);
   const [seenCount, setSeenCount] = useState(0);
 
-  const locale = uiLang === "de" ? "de-DE" : undefined;
+  const locale = UI_LOCALE[uiLang];
   const timeFmt = useMemo(() => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }), [locale]);
 
   const dayKeys = useSyncExternalStore(subscribeMinute, getDayKeys, () => "|");
@@ -162,7 +162,7 @@ export default function MessageList({ messages, status, pendingIds, targetLang, 
           {items.map((item) =>
             item.type === "day" ? (
               <div key={item.key} className="sticky top-2 z-10 my-3 flex justify-center">
-                <span className="rounded-full bg-bar/90 px-3 py-1 text-xs font-medium text-white/70 shadow backdrop-blur">
+                <span className="rounded-full bg-[#3a3a3c]/95 px-3 py-1 text-xs font-medium text-white/85 shadow-md shadow-black/40 ring-1 ring-black/30 backdrop-blur">
                   {item.label}
                 </span>
               </div>

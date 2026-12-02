@@ -2,7 +2,9 @@
 
 Echtzeit-Chat als installierbare PWA. Jeder schreibt in seiner Sprache, alle anderen lesen automatisch übersetzt.
 
-**Live:** _LIVE_URL_
+**Live:** https://polyglot-chat-sf42.vercel.app
+
+**Schwerpunkt Deutsch ↔ Türkisch:** eigene türkische Oberfläche. Türkisch ohne Sonderzeichen („nasilsin“) und deutsch-türkisch gemischte Sätze werden verstanden. Anreden und Redewendungen („abi“, „inşallah“, „geçmiş olsun“) bleiben sinngemäß erhalten. Deutsche Behördenbegriffe stehen im Türkischen zusätzlich in Klammern, z. B. „Yabancılar Dairesi (Ausländeramt)“.
 
 - Next.js 16 (App Router, TypeScript) · Tailwind CSS 4 · lucide-react
 - Firebase Realtime Database (Spark-Tarif, 0 €) für Live-Nachrichten
@@ -21,11 +23,13 @@ Echtzeit-Chat als installierbare PWA. Jeder schreibt in seiner Sprache, alle and
 
 Die App startet dann im Vollbild wie eine native App.
 
+> 🇹🇷 **Türkçe:** iPhone: bağlantıyı **Safari**’de aç → **Paylaş** → **“Ana Ekrana Ekle”** → **Ekle**. Android: bağlantıyı **Chrome**’da aç → **“Yükle”** veya menü **⋮ → “Uygulamayı yükle”**.
+
 **Android (Chrome):**
 1. Link in **Chrome** öffnen.
 2. Auf **„Installieren“** im App-Banner tippen, oder Menü **⋮ → „App installieren“**.
 
-**Chatten:** Name, Raum-Name, Raum-PIN und Sprache eingeben. Wer denselben Raum-Namen und dieselbe PIN eingibt, landet im selben Chat. Über 🔗 in der Kopfzeile kopierst du einen Einladungslink (`?room=…`). **Die PIN teilst du separat mit**, sie steht nie im Link.
+**Chatten:** Name, Raum-Name, Raum-PIN und Sprache eingeben. Wer denselben Raum-Namen und dieselbe PIN eingibt, landet im selben Chat. Beim Raum-Namen spielen Groß-/Kleinschreibung und Sonderzeichen keine Rolle („Ayşe İzmir“ = „ayse izmir“, egal ob türkische oder deutsche Tastatur). Die PIN muss exakt stimmen. Über 🔗 in der Kopfzeile kopierst du einen Einladungslink (`?room=…`). **Die PIN teilst du separat mit**, sie steht nie im Link.
 
 ---
 
@@ -106,7 +110,7 @@ GEMINI_API_KEY=test GEMINI_API_BASE=http://127.0.0.1:9999 APP_SECRET=$(openssl r
   sh -c 'npm run build && npm start'
 
 node scripts/test-api.mjs http://localhost:3000 --expect-translation --rate-limit   # PWA + API-Security
-node scripts/e2e.mjs http://localhost:3000                                          # 3 Browser-Sessions (braucht playwright)
+node scripts/e2e.mjs http://localhost:3000                                          # 3 Browser-Sessions DE/DE/TR (braucht playwright)
 node scripts/test-rules.mjs https://<deine-db>.firebasedatabase.app                 # Rules gegen Live-DB
 ```
 

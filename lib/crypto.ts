@@ -5,8 +5,19 @@
  */
 const HASH_DOMAIN = "polyglot-chat/room/v1";
 
+/**
+ * Keyboard-independent room name: case-insensitive, whitespace-collapsed and without
+ * diacritics, so "Ayşe İzmir" (Turkish keyboard) and "ayse izmir" (German keyboard)
+ * open the same room. The PIN is NOT normalised – it stays exact.
+ */
 export function normalizeRoomName(name: string): string {
-  return name.trim().replace(/\s+/g, " ").toLowerCase();
+  return name
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[İı]/g, "i") // Turkish dotted capital I / dotless i
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "") // ü→u, ş→s, ç→c, ğ→g, é→e …
+    .toLowerCase();
 }
 
 export async function computeRoomHash(roomName: string, pin: string): Promise<string> {
