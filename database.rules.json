@@ -1,0 +1,40 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      ".read": false,
+      ".write": false,
+      "$roomId": {
+        ".read": false,
+        ".write": false,
+        "messages": {
+          ".read": "$roomId.matches(/^[a-f0-9]{64}$/)",
+          ".indexOn": ["timestamp"],
+          "$messageId": {
+            ".write": "$roomId.matches(/^[a-f0-9]{64}$/) && !data.exists() && newData.exists()",
+            ".validate": "newData.hasChildren(['sender', 'senderId', 'text', 'sourceLang', 'timestamp'])",
+            "sender": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30"
+            },
+            "senderId": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{8,64}$/)"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 1500"
+            },
+            "sourceLang": {
+              ".validate": "newData.isString() && newData.val().matches(/^(de|en|es|tr|fr|it|pt|ru|ar|pl|ja|ko|zh)$/)"
+            },
+            "timestamp": {
+              ".validate": "newData.isNumber() && newData.val() == now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

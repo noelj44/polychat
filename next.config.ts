@@ -1,9 +1,49 @@
 import type { NextConfig } from "next";
 
+const isProd = process.env.NODE_ENV === "production";
+
+// Firebase Realtime Database: WebSocket + long-polling fallback (script/iframe) on these hosts.
+const emulatorHost = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST;
+const firebaseHosts = [
+  "https://*.firebaseio.com",
+  "wss://*.firebaseio.com",
+  "https://*.firebasedatabase.app",
+  "wss://*.firebasedatabase.app",
+  // Local E2E tests against the Firebase emulator only.
+  ...(emulatorHost ? [`http://${emulatorHost}`, `ws://${emulatorHost}`] : []),
+];
+
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline' https://*.firebaseio.com https://*.firebasedatabase.app`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  `connect-src 'self' ${firebaseHosts.join(" ")}`,
+  "frame-src https://*.firebaseio.com https://*.firebasedatabase.app",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "media-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  // CSP only in production: the dev server needs eval for HMR.
+  ...(isProd ? [{ key: "Content-Security-Policy", value: csp }] : []),
+];
+
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  poweredByHeader: false,
   turbopack: {
     rules: {
       "*.css": {
@@ -11,6 +51,23 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async headers() {
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+      {
+        source: "/api/:path*",
+        headers: [{ key: "Cache-Control", value: "no-store" }],
+      },
+    ];
   },
 };
 

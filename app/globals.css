@@ -1,26 +1,134 @@
 @import "tailwindcss";
 
+@theme {
+  --color-app: #0b0b0d;
+  --color-bar: #1c1c1e;
+  --color-mine: #0a84ff;
+  --color-theirs: #262629;
+  --color-field: #2c2c2e;
+  --color-muted: #8e8e93;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+  /* Set by useVisualViewport() – fall back to dynamic viewport units. */
+  --app-height: 100dvh;
+  --app-top: 0px;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #0b0b0d;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
 }
 
-@media (prefers-color-scheme: dark) {
+/* App shell pinned to the visual viewport → header & composer stay visible with the iOS keyboard. */
+.app-shell {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--app-top);
+  height: var(--app-height);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #0b0b0d;
+}
+@supports not (height: 100dvh) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --app-height: 100vh;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+.safe-x {
+  padding-left: max(0px, env(safe-area-inset-left));
+  padding-right: max(0px, env(safe-area-inset-right));
+}
+
+.composer {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+/* Keyboard open: the home indicator is covered → drop the extra safe-area padding. */
+:root[data-keyboard="open"] .composer {
+  padding-bottom: 0.5rem;
+}
+
+.toast-pos {
+  bottom: calc(72px + env(safe-area-inset-bottom));
+}
+:root[data-keyboard="open"] .toast-pos {
+  bottom: 72px;
+}
+
+/* 16px inputs prevent iOS zoom-on-focus. */
+input,
+textarea,
+select {
+  font-size: 16px;
+}
+
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+
+.translating {
+  animation: pulse-soft 1.4s ease-in-out infinite;
+}
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.bubble-in {
+  animation: bubble-in 160ms ease-out;
+}
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.toast-in {
+  animation: toast-in 180ms ease-out;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .translating,
+  .bubble-in,
+  .toast-in {
+    animation: none;
+  }
 }

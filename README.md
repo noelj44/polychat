@@ -1,36 +1,112 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Polyglot Chat 💬🌍
 
-## Getting Started
+Echtzeit-Chat als installierbare PWA. Jeder schreibt in seiner Sprache, alle anderen lesen automatisch übersetzt.
 
-First, run the development server:
+**Live:** _LIVE_URL_
+
+- Next.js 16 (App Router, TypeScript) · Tailwind CSS 4 · lucide-react
+- Firebase Realtime Database (Spark-Tarif, 0 €) für Live-Nachrichten
+- Google Gemini (`gemini-2.5-flash`, Free Tier) für die Übersetzung, ausschließlich serverseitig über `POST /api/translate`
+- Hosting auf Vercel (Hobby, 0 €)
+
+---
+
+## 📱 App installieren (1 Klick)
+
+**iPhone / iPad (Safari):**
+1. Link in **Safari** öffnen.
+2. Unten auf **Teilen** tippen (Quadrat mit Pfeil nach oben).
+3. **„Zum Home-Bildschirm“** wählen, dann **Hinzufügen**.
+
+Die App startet dann im Vollbild wie eine native App.
+
+**Android (Chrome):**
+1. Link in **Chrome** öffnen.
+2. Auf **„Installieren“** im App-Banner tippen, oder Menü **⋮ → „App installieren“**.
+
+**Chatten:** Name, Raum-Name, Raum-PIN und Sprache eingeben. Wer denselben Raum-Namen und dieselbe PIN eingibt, landet im selben Chat. Über 🔗 in der Kopfzeile kopierst du einen Einladungslink (`?room=…`). **Die PIN teilst du separat mit**, sie steht nie im Link.
+
+---
+
+## 🔐 Zugangsdaten-Verwaltung
+
+| Variable | Wo setzen | Geheim? | Zweck |
+|---|---|---|---|
+| `NEXT_PUBLIC_FIREBASE_API_KEY` | Vercel → Settings → Environment Variables | nein (öffentlich by design) | Firebase-Web-Config |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | Vercel | nein | Firebase-Web-Config |
+| `NEXT_PUBLIC_FIREBASE_DATABASE_URL` | Vercel | nein | URL der Realtime Database |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | Vercel | nein | Firebase-Web-Config |
+| `NEXT_PUBLIC_FIREBASE_APP_ID` | Vercel | nein | Firebase-Web-Config |
+| **`GEMINI_API_KEY`** | Vercel (als **Sensitive** markieren) | **ja** | Übersetzung, nur serverseitig |
+| **`APP_SECRET`** | Vercel (**Sensitive**) | **ja** | Signiert kurzlebige API-Tokens, hasht IPs |
+| `GEMINI_MODEL` | optional | nein | Standard `gemini-2.5-flash` |
+| `ALLOWED_ORIGINS` | optional | nein | Zusätzliche erlaubte Origins (eigene Domain) |
+
+Regeln:
+- Geheimnisse **nie** mit `NEXT_PUBLIC_` benennen, sonst landen sie im Browser-Bundle.
+- Die Firebase-Web-Config ist **kein** Geheimnis. Den Schutz übernehmen die Security Rules (`database.rules.json`).
+- **Key rotieren:** In [AI Studio](https://aistudio.google.com/apikey) einen neuen Key erstellen und in Vercel bei `GEMINI_API_KEY` ersetzen. Danach *Deployments → Redeploy* ausführen und den alten Key in AI Studio löschen. `APP_SECRET` kann jederzeit neu gesetzt werden (`openssl rand -hex 32`). Offene Clients holen sich automatisch ein neues Token.
+- Lokal liegen die Werte in `.env.local` (git-ignoriert). Als Vorlage dient `.env.example`.
+
+---
+
+## 🚀 Einrichtung von Null (alles Free-Tier, keine Kreditkarte)
+
+1. **Firebase:** [console.firebase.google.com](https://console.firebase.google.com). Projekt anlegen, dann *Build → Realtime Database → Datenbank erstellen* (z. B. `europe-west1`, **gesperrter Modus**).
+2. **Rules:** Im Tab *Regeln* den Inhalt von [`database.rules.json`](database.rules.json) einfügen und **Veröffentlichen**. Alternativ per CLI: `npx firebase-tools deploy --only database --project <id>`.
+3. **Web-App:** Unter *Projekteinstellungen → Meine Apps → Web (`</>`)* eine Web-App registrieren und die `firebaseConfig`-Werte übernehmen.
+4. **Gemini-Key:** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → *Create API key*.
+5. **Vercel:** Repo importieren oder `npx vercel --prod` ausführen und alle Variablen aus der Tabelle setzen. Nach Änderungen an Variablen neu deployen.
+
+---
+
+## 🛡️ Sicherheit (Kurzüberblick)
+
+- **Räume:** Der Browser berechnet `roomHash = SHA-256(Raum-Name + PIN)` per Web Crypto. In Firebase existiert nur `rooms/{roomHash}/messages`. Name und PIN werden nie gespeichert oder übertragen.
+- **Firebase-Rules:** Lesen und Schreiben auf `/` und `/rooms` ist verboten, Räume lassen sich also nicht auflisten. Zugriff gibt es nur auf `rooms/<64-hex>/messages`. Das Schema wird strikt validiert: `sender` 1–30, `text` 1–1500, `sourceLang` aus der Whitelist, Server-Zeitstempel. Nachrichten sind append-only, Überschreiben und Löschen ist unmöglich.
+- **`/api/translate`:** Die Prüfungen laufen in dieser Reihenfolge:
+  1. Origin/Referer + `Sec-Fetch-Site` → 403
+  2. JSON-Pflicht → 415, Größenlimit → 413
+  3. IP-Rate-Limit 30/min → 429
+  4. Strikte Validierung (Text 1–1500 Zeichen, Sprachen nur aus der Whitelist gegen Prompt-Injection) → 400
+  5. HMAC-Token aus `/api/token` → 401
+  6. Raum-Limit 60/min und globales Limit → 429
+- **XSS:** Nachrichten werden nur als Text gerendert (kein `dangerouslySetInnerHTML`). Dazu kommen CSP, `X-Frame-Options: DENY` und `nosniff`.
+- **Service Worker:** Er cacht nur die App-Shell. `/api/*` und Firebase-Traffic werden **nie** gecacht.
+
+### Bekannte Grenzen
+- Nachrichten liegen im Klartext in Firebase (keine Ende-zu-Ende-Verschlüsselung). Wer Raum-Name **und** PIN kennt, kann mitlesen. Nimm daher eine starke PIN.
+- Das In-Memory-Rate-Limit gilt pro Serverless-Instanz. Die harte Grenze ist das Gemini-Kontingent selbst.
+- Gemini-Free-Tier-Kontingente sind begrenzt. Bei 429 greift automatisch `gemini-2.5-flash-lite` bzw. `gemini-flash-latest`, sonst zeigt die App das Original mit Hinweis.
+- Der Verlauf zeigt die letzten 200 Nachrichten pro Raum.
+
+---
+
+## 🧑‍💻 Lokal entwickeln & testen
 
 ```bash
+npm install
+cp .env.example .env.local   # Werte eintragen
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Tests (laufen auch ohne echte Keys gegen Emulator und Gemini-Mock):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+# Firebase-Emulator (Java nötig) + Rules laden
+npx firebase-tools emulators:start --only database --project demo-polyglot
+node scripts/test-rules.mjs http://127.0.0.1:9000 demo-polyglot-default-rtdb
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+# Gemini-Mock + Production-Build gegen Emulator
+node scripts/mock-gemini.mjs 9999 &
+NEXT_PUBLIC_FIREBASE_DATABASE_URL=https://demo-polyglot-default-rtdb.firebaseio.com \
+NEXT_PUBLIC_FIREBASE_EMULATOR_HOST=127.0.0.1:9000 \
+GEMINI_API_KEY=test GEMINI_API_BASE=http://127.0.0.1:9999 APP_SECRET=$(openssl rand -hex 32) \
+  sh -c 'npm run build && npm start'
 
-## Learn More
+node scripts/test-api.mjs http://localhost:3000 --expect-translation --rate-limit   # PWA + API-Security
+node scripts/e2e.mjs http://localhost:3000                                          # 3 Browser-Sessions (braucht playwright)
+node scripts/test-rules.mjs https://<deine-db>.firebasedatabase.app                 # Rules gegen Live-DB
+```
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Icons neu erzeugen: `npm run icons`.

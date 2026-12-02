@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# allow the documented template
+!.env.example
+
+# test artifacts
+e2e-shots/
+database-debug.log
+firebase-debug.log
