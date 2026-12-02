@@ -24,7 +24,7 @@ const server = http.createServer(async (req, res) => {
   for await (const chunk of req) body += chunk;
   const json = JSON.parse(body);
   const system = json.systemInstruction?.parts?.[0]?.text ?? "";
-  const target = system.match(/ to ([A-Za-z ()]+?)\./)?.[1] ?? "?";
+  const target = system.match(/ (?:in)?to ([A-Za-z ()]+?)\./)?.[1] ?? "?";
   const text = json.contents?.[0]?.parts?.[0]?.text ?? "";
   calls.push({ model: decodeURIComponent(m[1]), target, text, hasKey: Boolean(req.headers["x-goog-api-key"]) });
   const code = { German: "de", English: "en", Spanish: "es", Turkish: "tr", French: "fr" }[target] ?? target;

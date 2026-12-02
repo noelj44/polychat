@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  endBefore,
+  get,
   limitToLast,
   onValue,
   orderByKey,
@@ -28,7 +30,9 @@ export interface ChatMessage {
 
 export type RoomStatus = "loading" | "ready" | "error";
 
-const HISTORY_LIMIT = 200;
+/** Newest messages kept live; older ones are fetched page by page on scroll-up. */
+const LIVE_LIMIT = 200;
+const PAGE_SIZE = 200;
 const BASE_TITLE = "Polyglot Chat";
 
 let hiddenUnread = 0;
@@ -60,42 +64,57 @@ function parseMessage(id: string, v: unknown, deviceId: string): ChatMessage | n
   };
 }
 
+function sortedValues(map: Map<string, ChatMessage>): ChatMessage[] {
+  // Push IDs sort chronologically as plain strings (same order as orderByKey()).
+  return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 export function useRoom(roomHash: string) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState<RoomStatus>("loading");
   const [connected, setConnected] = useState(true);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const deviceIdRef = useRef<string>("");
+  // Messages are append-only (rules forbid edits/deletes), so everything received is kept:
+  // the live window can slide forward without opening gaps to pages loaded earlier.
+  const allRef = useRef<Map<string, ChatMessage>>(new Map());
+  const loadingOlderRef = useRef(false);
+  const hasMoreRef = useRef(false);
 
   useEffect(() => {
     const db = getDb();
     const deviceId = getDeviceId();
     deviceIdRef.current = deviceId;
-    const known = new Set<string>();
+    const all = new Map<string, ChatMessage>();
+    allRef.current = all;
     let initial = true;
 
-    const q = query(ref(db, `rooms/${roomHash}/messages`), orderByKey(), limitToLast(HISTORY_LIMIT));
+    const q = query(ref(db, `rooms/${roomHash}/messages`), orderByKey(), limitToLast(LIVE_LIMIT));
     const unsubMessages = onValue(
       q,
       (snap) => {
-        const list: ChatMessage[] = [];
-        snap.forEach((child) => {
-          const msg = child.key ? parseMessage(child.key, child.val(), deviceId) : null;
-          if (msg) list.push(msg);
-        });
         let incoming = 0;
-        for (const m of list) {
-          if (!known.has(m.id)) {
-            known.add(m.id);
-            if (!initial && !m.mine) incoming++;
+        let count = 0;
+        snap.forEach((child) => {
+          count++;
+          const msg = child.key ? parseMessage(child.key, child.val(), deviceId) : null;
+          if (msg && !all.has(msg.id)) {
+            all.set(msg.id, msg);
+            if (!initial && !msg.mine) incoming++;
           }
-        }
+        });
         if (incoming > 0) {
           if (!mutedStore.get()) playIncomingSound();
           if (document.hidden) bumpTitle();
         }
+        if (initial) {
+          hasMoreRef.current = count >= LIVE_LIMIT;
+          setHasMore(hasMoreRef.current);
+        }
         initial = false;
-        setMessages(list);
+        setMessages(sortedValues(all));
         setStatus("ready");
       },
       () => setStatus("error"),
@@ -129,6 +148,36 @@ export function useRoom(roomHash: string) {
     };
   }, [roomHash]);
 
+  /** Fetches the page of messages before the oldest one loaded so far. */
+  const loadOlder = useCallback(async () => {
+    const all = allRef.current;
+    if (loadingOlderRef.current || !hasMoreRef.current || all.size === 0) return;
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    try {
+      let oldest: string | null = null;
+      for (const id of all.keys()) if (oldest === null || id < oldest) oldest = id;
+      const snap = await get(
+        query(ref(getDb(), `rooms/${roomHash}/messages`), orderByKey(), endBefore(oldest), limitToLast(PAGE_SIZE)),
+      );
+      if (allRef.current !== all) return; // room changed meanwhile
+      let count = 0;
+      snap.forEach((child) => {
+        count++;
+        const msg = child.key ? parseMessage(child.key, child.val(), deviceIdRef.current) : null;
+        if (msg) all.set(msg.id, msg);
+      });
+      hasMoreRef.current = count >= PAGE_SIZE;
+      setHasMore(hasMoreRef.current);
+      setMessages(sortedValues(all));
+    } catch {
+      // Keep what we have; the user can scroll up again to retry.
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }, [roomHash]);
+
   const send = useCallback(
     async (sender: string, text: string, sourceLang: LangCode) => {
       const db = getDb();
@@ -154,5 +203,5 @@ export function useRoom(roomHash: string) {
     [roomHash],
   );
 
-  return { messages, status, connected, pendingIds, send };
+  return { messages, status, connected, pendingIds, send, hasMore, loadingOlder, loadOlder };
 }

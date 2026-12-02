@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, Loader2, MessagesSquare } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, MessagesSquare } from "lucide-react";
 import MessageBubble from "./MessageBubble";
 import type { ChatMessage, RoomStatus } from "@/lib/useRoom";
 import type { LangCode } from "@/lib/languages";
@@ -31,20 +31,36 @@ interface Props {
   messages: ChatMessage[];
   status: RoomStatus;
   pendingIds: ReadonlySet<string>;
+  hasMore: boolean;
+  loadingOlder: boolean;
+  onLoadOlder: () => void;
   targetLang: LangCode;
   roomHash: string;
   uiLang: UiLang;
   t: Strings;
 }
 
-export default function MessageList({ messages, status, pendingIds, targetLang, roomHash, uiLang, t }: Props) {
+export default function MessageList({
+  messages,
+  status,
+  pendingIds,
+  hasMore,
+  loadingOlder,
+  onLoadOlder,
+  targetLang,
+  roomHash,
+  uiLang,
+  t,
+}: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const autoScrollUntilRef = useRef(0);
-  const prevLenRef = useRef(0);
+  const lastIdRef = useRef<string | null>(null);
+  // Scroll anchor while older messages are prepended: first rendered message + its screen position.
+  const anchorRef = useRef<{ id: string; top: number } | null>(null);
   const [showJump, setShowJump] = useState(false);
-  const [seenCount, setSeenCount] = useState(0);
+  const [seenId, setSeenId] = useState("");
 
   const locale = UI_LOCALE[uiLang];
   const timeFmt = useMemo(() => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }), [locale]);
@@ -82,7 +98,9 @@ export default function MessageList({ messages, status, pendingIds, targetLang, 
     const el = scrollRef.current;
     if (!el) return;
     atBottomRef.current = true;
-    if (smooth) {
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    // Far away (deep in the history): jump instead of a long smooth scroll.
+    if (smooth && distance < el.clientHeight * 3) {
       autoScrollUntilRef.current = Date.now() + 700;
       el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     } else {
@@ -90,20 +108,41 @@ export default function MessageList({ messages, status, pendingIds, targetLang, 
     }
   }
 
-  // New messages: jump on first load, smooth-scroll if the user is at the bottom or sent it.
+  // Older messages prepended: keep the previously first message exactly where it was on screen.
   useLayoutEffect(() => {
-    const prevLen = prevLenRef.current;
-    prevLenRef.current = messages.length;
-    if (messages.length === 0) return;
-    if (prevLen === 0) {
+    const el = scrollRef.current;
+    const anchor = anchorRef.current;
+    if (!el || !anchor) return;
+    const node = el.querySelector<HTMLElement>(`[data-id="${anchor.id}"]`);
+    if (node) {
+      const top = node.getBoundingClientRect().top;
+      el.scrollTop += top - anchor.top;
+      anchor.top = node.getBoundingClientRect().top;
+    }
+    if (!node || messages[0]?.id !== anchor.id || !loadingOlder) anchorRef.current = null;
+  }, [messages, loadingOlder]);
+
+  // New messages at the bottom: jump on first load, smooth-scroll if the user is at the bottom or sent it.
+  useLayoutEffect(() => {
+    const prevLast = lastIdRef.current;
+    const last = messages[messages.length - 1];
+    lastIdRef.current = last?.id ?? null;
+    if (!last) return;
+    if (prevLast === null) {
       scrollToBottom(false);
       return;
     }
-    if (messages.length > prevLen) {
-      const last = messages[messages.length - 1];
-      if (atBottomRef.current || last.mine) scrollToBottom(true);
-    }
+    if (last.id !== prevLast && (atBottomRef.current || last.mine)) scrollToBottom(true);
   }, [messages]);
+
+  function requestOlder() {
+    const el = scrollRef.current;
+    if (!el || !hasMore || loadingOlder || anchorRef.current) return;
+    const first = messages[0];
+    const node = first && el.querySelector<HTMLElement>(`[data-id="${first.id}"]`);
+    if (node) anchorRef.current = { id: first.id, top: node.getBoundingClientRect().top };
+    onLoadOlder();
+  }
 
   // Keep pinned to the bottom when bubbles grow (translation arrives) or the keyboard opens.
   useEffect(() => {
@@ -125,17 +164,19 @@ export default function MessageList({ messages, status, pendingIds, targetLang, 
     const atBottom = dist < 80;
     if (atBottom || Date.now() > autoScrollUntilRef.current) atBottomRef.current = atBottom;
     setShowJump(dist > 240);
-    if (atBottom) setSeenCount(messages.length);
+    if (atBottom) setSeenId(messages[messages.length - 1]?.id ?? "");
+    // Near the top → fetch the previous page (infinite scroll back through the history).
+    if (el.scrollTop < 400 && !atBottomRef.current) requestOlder();
   }
 
-  const unseen = showJump ? messages.slice(seenCount).filter((m) => !m.mine).length : 0;
+  const unseen = showJump ? messages.filter((m) => !m.mine && m.id > seenId).length : 0;
 
   return (
     <div className="relative min-h-0 flex-1">
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        className="h-full overflow-y-auto overflow-x-hidden overscroll-contain"
+        className="h-full overflow-y-auto overflow-x-hidden overscroll-contain [overflow-anchor:none]"
         role="log"
         aria-live="polite"
         aria-label="messages"
@@ -157,6 +198,24 @@ export default function MessageList({ messages, status, pendingIds, targetLang, 
               <MessagesSquare className="mb-3 h-10 w-10 text-white/25" aria-hidden="true" />
               <p className="font-semibold text-white/80">{t.emptyTitle}</p>
               <p className="mt-1 text-sm text-muted">{t.emptyText}</p>
+            </div>
+          )}
+          {status === "ready" && hasMore && (
+            <div className="flex justify-center py-2">
+              <button
+                type="button"
+                onClick={requestOlder}
+                disabled={loadingOlder}
+                data-testid="load-older"
+                className="inline-flex items-center gap-1.5 rounded-full bg-bar px-3.5 py-1.5 text-xs font-medium text-white/75 ring-1 ring-white/5 disabled:opacity-60"
+              >
+                {loadingOlder ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {t.loadOlder}
+              </button>
             </div>
           )}
           {items.map((item) =>

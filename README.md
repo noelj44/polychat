@@ -83,7 +83,9 @@ Regeln:
 - Nachrichten liegen im Klartext in Firebase (keine Ende-zu-Ende-Verschlüsselung). Wer Raum-Name **und** PIN kennt, kann mitlesen. Nimm daher eine starke PIN.
 - Das In-Memory-Rate-Limit gilt pro Serverless-Instanz. Die harte Grenze ist das Gemini-Kontingent selbst.
 - Gemini-Free-Tier-Kontingente sind begrenzt. Bei 429/503/404 greifen automatisch die Fallback-Modelle, sonst zeigt die App das Original mit Hinweis und „Erneut versuchen“.
-- Der Verlauf zeigt die letzten 200 Nachrichten pro Raum.
+- Räume schließen nie und Nachrichten bleiben dauerhaft gespeichert. Beim Öffnen lädt die App die letzten 200 Nachrichten, ältere kommen beim Hochscrollen seitenweise nach.
+- **Raum-Name und PIN merken!** Ohne beides ist der Verlauf nicht wiederherstellbar, es gibt keinen „PIN vergessen“-Weg.
+- **Kosten:** An den Projekten ist keine Zahlungsmethode hinterlegt (Google: `billingEnabled: false`, Firebase Spark, Vercel Hobby). Missbrauch kann daher kein Geld kosten. Er kann höchstens das Gratis-Kontingent aufbrauchen, dann zeigt die App bis zum Reset die Originale.
 
 ---
 

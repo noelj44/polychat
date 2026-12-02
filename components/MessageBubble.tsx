@@ -73,6 +73,7 @@ function MessageBubble({ msg, first, last, pending, targetLang, roomHash, time, 
       ref={rowRef}
       className={`flex px-3 ${mine ? "justify-end" : "justify-start"} ${first ? "mt-2.5" : "mt-[3px]"}`}
       data-testid="message"
+      data-id={msg.id}
       data-mine={mine ? "1" : "0"}
       data-translation={needsTranslation ? (state?.status ?? "pending") : "none"}
     >

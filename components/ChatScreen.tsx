@@ -63,7 +63,7 @@ function IconButton({
 }
 
 export default function ChatScreen({ session }: { session: ChatSession }) {
-  const { messages, status, connected, pendingIds, send } = useRoom(session.roomHash);
+  const { messages, status, connected, pendingIds, send, hasMore, loadingOlder, loadOlder } = useRoom(session.roomHash);
   const muted = useLocalStore(mutedStore) ?? false;
   const uiLang = uiLangFor(session.lang);
   const t = STRINGS[uiLang];
@@ -155,6 +155,9 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
         messages={messages}
         status={status}
         pendingIds={pendingIds}
+        hasMore={hasMore}
+        loadingOlder={loadingOlder}
+        onLoadOlder={loadOlder}
         targetLang={session.lang}
         roomHash={session.roomHash}
         uiLang={uiLang}
