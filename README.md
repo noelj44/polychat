@@ -10,6 +10,7 @@ Echtzeit-Chat als installierbare PWA (Icon: türkische Flagge). Jeder schreibt i
 - Firebase Realtime Database (Spark-Tarif, 0 €) für Live-Nachrichten
 - Google Gemini (`gemini-3.5-flash-lite`, Free Tier) für die Übersetzung, ausschließlich serverseitig über `POST /api/translate`
   - `gemini-2.5-flash` ist für neu angelegte Google-Projekte nicht mehr verfügbar (HTTP 404, Stand 12/2026). Daher gilt die Kette `gemini-3.5-flash-lite` → `gemini-flash-lite-latest` → `gemini-flash-latest`, per `GEMINI_MODEL` überschreibbar.
+- Web Push (VAPID, `web-push`) für Mitteilungen bei neuen Nachrichten, ohne Firebase Cloud Functions (die bräuchten den Blaze-Tarif)
 - Hosting auf Vercel (Hobby, 0 €)
 
 ---
@@ -33,6 +34,21 @@ Die App startet dann im Vollbild wie eine native App.
 
 ---
 
+## 🔔 Mitteilungen (Push)
+
+Neue Nachrichten erscheinen als Mitteilung auf dem Sperrbildschirm: Absender als Titel, Text **in deiner Sprache übersetzt**.
+
+- **Android (Chrome) / Desktop:** Im Chat oben im Hinweis **„Aktivieren“** tippen und erlauben.
+- **iPhone / iPad:** Funktioniert nur in der installierten App (iOS/iPadOS 16.4 oder neuer). Erst „Zum Home-Bildschirm“ hinzufügen, die App vom Home-Bildschirm öffnen, dann **„Aktivieren“** tippen und erlauben.
+- Solange du den Chat gerade offen hast, kommt keine Mitteilung, nur der Ton.
+- 🔔 in der Kopfzeile schaltet **stumm**: auf diesem Gerät keine Töne und keine Mitteilungen.
+- **Raum verlassen** beendet die Mitteilungen für diesen Raum auf diesem Gerät.
+- Abgelehnt und doch gewünscht? In den Browser- bzw. iOS-Einstellungen Mitteilungen für die App erlauben.
+
+> 🇹🇷 **Türkçe:** Sohbette üstteki **“Aç”** düğmesine dokun ve izin ver. iPhone’da yalnızca ana ekrana eklenen uygulamada çalışır (iOS 16.4+). 🔔 simgesi bu cihazda sesleri ve bildirimleri kapatır.
+
+---
+
 ## 🔐 Zugangsdaten-Verwaltung
 
 | Variable | Wo setzen | Geheim? | Zweck |
@@ -44,6 +60,9 @@ Die App startet dann im Vollbild wie eine native App.
 | `NEXT_PUBLIC_FIREBASE_APP_ID` | Vercel | nein | Firebase-Web-Config |
 | **`GEMINI_API_KEY`** | Vercel (als **Sensitive** markieren) | **ja** | Übersetzung, nur serverseitig |
 | **`APP_SECRET`** | Vercel (**Sensitive**) | **ja** | Signiert kurzlebige API-Tokens, hasht IPs |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Vercel | nein (öffentlich by design) | Web-Push: öffentlicher Server-Schlüssel |
+| **`VAPID_PRIVATE_KEY`** | Vercel (**Sensitive**) | **ja** | Web-Push: signiert Push-Nachrichten, nur serverseitig |
+| `VAPID_SUBJECT` | optional | nein | Kontakt-URL für Push-Dienste, Standard: Produktions-URL |
 | `GEMINI_MODEL` | optional | nein | Standard `gemini-3.5-flash-lite` |
 | `ALLOWED_ORIGINS` | optional | nein | Zusätzliche erlaubte Origins (eigene Domain) |
 
@@ -51,6 +70,7 @@ Regeln:
 - Geheimnisse **nie** mit `NEXT_PUBLIC_` benennen, sonst landen sie im Browser-Bundle.
 - Die Firebase-Web-Config ist **kein** Geheimnis. Den Schutz übernehmen die Security Rules (`database.rules.json`).
 - **Key rotieren:** In [AI Studio](https://aistudio.google.com/apikey) einen neuen Key erstellen und in Vercel bei `GEMINI_API_KEY` ersetzen. Danach *Deployments → Redeploy* ausführen und den alten Key in AI Studio löschen. `APP_SECRET` kann jederzeit neu gesetzt werden (`openssl rand -hex 32`). Offene Clients holen sich automatisch ein neues Token.
+- **VAPID-Schlüssel erzeugen/rotieren:** `npx web-push generate-vapid-keys`, beide Werte in Vercel setzen (privaten als *Sensitive*), neu deployen. Bestehende Abos passen dann nicht mehr. Die App erkennt das beim nächsten Öffnen und meldet das Gerät automatisch neu an.
 - Lokal liegen die Werte in `.env.local` (git-ignoriert). Als Vorlage dient `.env.example`.
 
 ---
@@ -67,7 +87,7 @@ Regeln:
 
 ## 🛡️ Sicherheit (Kurzüberblick)
 
-- **Räume:** Der Browser berechnet `roomHash = SHA-256(Raum-Name + PIN)` per Web Crypto. In Firebase existiert nur `rooms/{roomHash}/messages`. Name und PIN werden nie gespeichert oder übertragen.
+- **Räume:** Der Browser berechnet `roomHash = SHA-256(Raum-Name + PIN)` per Web Crypto. In Firebase existiert nur `rooms/{roomHash}/…` mit `messages`, `push` (Push-Abos je Gerät), `presence` (Gerät hat den Chat gerade offen) und `notified` (Einmal-Marker je Nachricht). Raum-Name und PIN werden nie gespeichert oder übertragen.
 - **Firebase-Rules:** Lesen und Schreiben auf `/` und `/rooms` ist verboten, Räume lassen sich also nicht auflisten. Zugriff gibt es nur auf `rooms/<64-hex>/messages`. Das Schema wird strikt validiert: `sender` 1–30, `text` 1–1500, `sourceLang` aus der Whitelist, Server-Zeitstempel. Nachrichten sind append-only, Überschreiben und Löschen ist unmöglich.
 - **`/api/translate`:** Die Prüfungen laufen in dieser Reihenfolge:
   1. Origin/Referer + `Sec-Fetch-Site` → 403
@@ -76,14 +96,20 @@ Regeln:
   4. Strikte Validierung (Text 1–1500 Zeichen, Sprachen nur aus der Whitelist gegen Prompt-Injection) → 400
   5. HMAC-Token aus `/api/token` → 401
   6. Raum-Limit 60/min und globales Limit → 429
+- **`/api/push/notify`:** gleiche Prüfkette wie oben (Origin, JSON, Größe, IP-Limit, Validierung, Token, Raum-Limit). Zusätzlich:
+  - Der Server liest die Nachricht selbst aus der Datenbank. Der Client kann keinen Text einschleusen. Nur Nachrichten der letzten 2 Minuten lösen Mitteilungen aus.
+  - Pro Nachricht gibt es höchstens eine Mitteilungsrunde (Einmal-Marker, per Rules geschützt).
+  - Push-Ziele nur an bekannte Push-Dienste (Google, Apple, Mozilla, Microsoft). Andere Adressen ruft der Server nie auf (SSRF-Schutz).
+  - Inhalte sind Ende-zu-Ende für das Gerät verschlüsselt (aes128gcm, RFC 8291). Google und Apple sehen nur verschlüsselte Daten. Abgelaufene Abos (404/410) werden automatisch gelöscht.
 - **XSS:** Nachrichten werden nur als Text gerendert (kein `dangerouslySetInnerHTML`). Dazu kommen CSP, `X-Frame-Options: DENY` und `nosniff`.
-- **Service Worker:** Er cacht nur die App-Shell. `/api/*` und Firebase-Traffic werden **nie** gecacht.
+- **Service Worker:** Er cacht nur die App-Shell. `/api/*` und Firebase-Traffic werden **nie** gecacht. Push-Nachrichten zeigt er immer als Mitteilung an (Pflicht auf iOS).
 
 ### Bekannte Grenzen
 - Nachrichten liegen im Klartext in Firebase (keine Ende-zu-Ende-Verschlüsselung). Wer Raum-Name **und** PIN kennt, kann mitlesen. Nimm daher eine starke PIN.
 - Das In-Memory-Rate-Limit gilt pro Serverless-Instanz. Die harte Grenze ist das Gemini-Kontingent selbst.
 - Gemini-Free-Tier-Kontingente sind begrenzt. Bei 429/503/404 greifen automatisch die Fallback-Modelle, sonst zeigt die App das Original mit Hinweis und „Erneut versuchen“.
 - Räume schließen nie und Nachrichten bleiben dauerhaft gespeichert. Beim Öffnen lädt die App die letzten 200 Nachrichten, ältere kommen beim Hochscrollen seitenweise nach.
+- **Mitteilungen:** Auf dem Sperrbildschirm ist der Nachrichtentext sichtbar, sofern die Geräteeinstellungen das erlauben. Wird die App abrupt beendet, kann bis zu ca. 35 Sekunden lang noch „Chat offen“ gelten, und in diesem Fenster kommt keine Mitteilung. Schreibst du selbst von einem zweiten Gerät aus, bekommt dein anderes Gerät die Mitteilung ebenfalls.
 - **Raum-Name und PIN merken!** Ohne beides ist der Verlauf nicht wiederherstellbar, es gibt keinen „PIN vergessen“-Weg.
 - **Kosten:** An den Projekten ist keine Zahlungsmethode hinterlegt (Google: `billingEnabled: false`, Firebase Spark, Vercel Hobby). Missbrauch kann daher kein Geld kosten. Er kann höchstens das Gratis-Kontingent aufbrauchen, dann zeigt die App bis zum Reset die Originale.
 
@@ -115,5 +141,20 @@ node scripts/test-api.mjs http://localhost:3000 --expect-translation --rate-limi
 node scripts/e2e.mjs http://localhost:3000                                          # 3 Browser-Sessions DE/DE/TR (braucht playwright)
 node scripts/test-rules.mjs https://<deine-db>.firebasedatabase.app                 # Rules gegen Live-DB
 ```
+
+Push-Test (lokal, mit nachgebautem Push-Dienst; entschlüsselt die echten Push-Nachrichten und prüft die VAPID-Signatur):
+
+```bash
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 7 \
+  -keyout key.pem -out cert.pem -subj /CN=localhost -addext subjectAltName=DNS:localhost
+node scripts/mock-push.mjs cert.pem key.pem 9998 &
+# Build/Start wie oben, zusätzlich mit Test-Schlüsseln aus `npx web-push generate-vapid-keys`:
+#   NEXT_PUBLIC_VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=https://askimchat.test
+#   PUSH_TEST_ENDPOINT_HOST=localhost:9998 NODE_EXTRA_CA_CERTS=cert.pem
+NODE_EXTRA_CA_CERTS=cert.pem NEXT_PUBLIC_VAPID_PUBLIC_KEY=… VAPID_SUBJECT=https://askimchat.test \
+  node scripts/test-push.mjs http://localhost:3000
+```
+
+`PUSH_TEST_ENDPOINT_HOST` wirkt nur außerhalb von Vercel.
 
 Icons neu erzeugen: `npm run icons`.

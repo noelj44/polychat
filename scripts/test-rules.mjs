@@ -61,5 +61,47 @@ await expect("client-forged timestamp denied", { path: msgPath, method: "POST", 
 await expect("extra field denied", { path: msgPath, method: "POST", body: { ...valid(), html: "<img onerror=x>" } }, false);
 await expect("number as text denied", { path: msgPath, method: "POST", body: { ...valid(), text: 42 } }, false);
 
+// ---- push subscriptions -------------------------------------------------
+const pushPath = `rooms/${room}/push/rulesdevice01`;
+const sub = () => ({
+  endpoint: "https://fcm.googleapis.com/fcm/send/abc123",
+  p256dh: "B".repeat(87),
+  auth: "a".repeat(22),
+  lang: "tr",
+  muted: false,
+  ts: { ".sv": "timestamp" },
+});
+await expect("valid push subscription accepted", { path: pushPath, method: "PUT", body: sub() }, true);
+await expect("push subscriptions of a room readable", { path: `rooms/${room}/push` }, true);
+await expect("push update (mute) accepted", { path: pushPath, method: "PUT", body: { ...sub(), muted: true } }, true);
+await expect("non-https endpoint denied", { path: pushPath, method: "PUT", body: { ...sub(), endpoint: "http://10.0.0.1/x" } }, false);
+await expect("javascript: endpoint denied", { path: pushPath, method: "PUT", body: { ...sub(), endpoint: "javascript:alert(1)" } }, false);
+await expect("oversized endpoint denied", { path: pushPath, method: "PUT", body: { ...sub(), endpoint: `https://fcm.googleapis.com/${"x".repeat(1000)}` } }, false);
+await expect("malformed p256dh denied", { path: pushPath, method: "PUT", body: { ...sub(), p256dh: "<script>" } }, false);
+await expect("unknown push lang denied", { path: pushPath, method: "PUT", body: { ...sub(), lang: "xx" } }, false);
+await expect("non-boolean muted denied", { path: pushPath, method: "PUT", body: { ...sub(), muted: "no" } }, false);
+await expect("forged push ts denied", { path: pushPath, method: "PUT", body: { ...sub(), ts: 1 } }, false);
+await expect("extra push field denied", { path: pushPath, method: "PUT", body: { ...sub(), name: "x" } }, false);
+await expect("bad device id denied", { path: `rooms/${room}/push/x`, method: "PUT", body: sub() }, false);
+await expect("push in non-hash room denied", { path: "rooms/not-a-hash/push/rulesdevice01", method: "PUT", body: sub() }, false);
+await expect("bulk write to push denied", { path: `rooms/${room}/push`, method: "PUT", body: { rulesdevice02: sub() } }, false);
+await expect("push subscription removable (leave room)", { path: pushPath, method: "DELETE" }, true);
+
+// ---- presence ------------------------------------------------------------
+const presPath = `rooms/${room}/presence/rulesdevice01`;
+await expect("presence with server time accepted", { path: presPath, method: "PUT", body: { ".sv": "timestamp" } }, true);
+await expect("presence readable", { path: `rooms/${room}/presence` }, true);
+await expect("forged presence time denied", { path: presPath, method: "PUT", body: 9999999999999 }, false);
+await expect("presence object denied", { path: presPath, method: "PUT", body: { a: 1 } }, false);
+await expect("presence removable", { path: presPath, method: "DELETE" }, true);
+
+// ---- notified markers (one notification round per message) --------------
+await expect("notified marker for existing message accepted", { path: `rooms/${room}/notified/${id}`, method: "PUT", body: { ".sv": "timestamp" } }, true);
+await expect("second notified marker denied (dedupe)", { path: `rooms/${room}/notified/${id}`, method: "PUT", body: { ".sv": "timestamp" } }, false);
+await expect("notified marker delete denied", { path: `rooms/${room}/notified/${id}`, method: "DELETE" }, false);
+await expect("notified marker for unknown message denied", { path: `rooms/${room}/notified/-Nunknownmessage0001`, method: "PUT", body: { ".sv": "timestamp" } }, false);
+await expect("notified markers not readable", { path: `rooms/${room}/notified` }, false);
+await expect("other room children denied", { path: `rooms/${room}/whatever`, method: "PUT", body: { a: 1 } }, false);
+
 console.log(failed ? `\n${failed} rule check(s) FAILED` : "\nAll rule checks passed");
 process.exit(failed ? 1 : 0);

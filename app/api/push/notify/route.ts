@@ -1,0 +1,209 @@
+import { getLanguage, isLangCode, MAX_MESSAGE_LENGTH, MAX_NAME_LENGTH, type LangCode } from "@/lib/languages";
+import { translateText } from "@/lib/server/gemini";
+import { rateLimit } from "@/lib/server/rateLimit";
+import { rtdbCreateOnce, rtdbDeleteIf, rtdbGet } from "@/lib/server/rtdb";
+import { checkOrigin, getAppSecret, hashedIp, jsonResponse, verifyToken } from "@/lib/server/security";
+import { getVapid, isAllowedEndpoint, sendPush, type PushTarget } from "@/lib/server/webpush";
+
+export const maxDuration = 30;
+
+const MAX_BODY_BYTES = 1024;
+const ROOM_HASH_RE = /^[a-f0-9]{64}$/;
+const PUSH_ID_RE = /^[A-Za-z0-9_-]{20}$/; // Firebase push() keys
+const DEVICE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+/** Only messages this young can trigger a notification (old ones can't be replayed). */
+const MAX_MESSAGE_AGE_MS = 2 * 60_000;
+/** A device that reported presence this recently is looking at the chat → no notification. */
+const PRESENCE_WINDOW_MS = 35_000;
+const MAX_RECIPIENTS = 20;
+const TRANSLATE_BUDGET_MS = 8_000;
+/** Encrypted push payloads are limited to 4 KB; stay well below. */
+const MAX_PAYLOAD_BYTES = 3_400;
+
+const LIMITS = {
+  ip: { limit: 30, windowMs: 60_000 },
+  room: { limit: 60, windowMs: 60_000 },
+  global: { limit: 600, windowMs: 60_000 },
+};
+
+interface StoredMessage {
+  sender: string;
+  senderId: string;
+  text: string;
+  sourceLang: LangCode;
+  timestamp: number;
+}
+
+interface Subscription extends PushTarget {
+  deviceId: string;
+  lang: LangCode;
+}
+
+function parseMessage(v: unknown): StoredMessage | null {
+  if (!v || typeof v !== "object") return null;
+  const m = v as Record<string, unknown>;
+  if (
+    typeof m.sender !== "string" ||
+    typeof m.senderId !== "string" ||
+    typeof m.text !== "string" ||
+    typeof m.timestamp !== "number" ||
+    !isLangCode(m.sourceLang)
+  ) {
+    return null;
+  }
+  return {
+    sender: m.sender.slice(0, MAX_NAME_LENGTH),
+    senderId: m.senderId,
+    text: m.text.slice(0, MAX_MESSAGE_LENGTH),
+    sourceLang: m.sourceLang,
+    timestamp: m.timestamp,
+  };
+}
+
+function parseSubscriptions(v: unknown): Subscription[] {
+  if (!v || typeof v !== "object") return [];
+  const out: Subscription[] = [];
+  for (const [deviceId, raw] of Object.entries(v as Record<string, unknown>)) {
+    if (!DEVICE_ID_RE.test(deviceId) || !raw || typeof raw !== "object") continue;
+    const s = raw as Record<string, unknown>;
+    if (
+      typeof s.endpoint !== "string" ||
+      typeof s.p256dh !== "string" ||
+      typeof s.auth !== "string" ||
+      s.muted === true ||
+      !isLangCode(s.lang)
+    ) {
+      continue;
+    }
+    out.push({ deviceId, endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth, lang: s.lang });
+  }
+  return out;
+}
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
+function buildPayload(msgId: string, roomHash: string, lang: LangCode, msg: StoredMessage, body: string): string {
+  const base = { v: 1, id: msgId, room: roomHash.slice(0, 16), lang, title: msg.sender, ts: msg.timestamp };
+  // Full text fits → the app can reuse it as the translation (no second Gemini call later).
+  const full = JSON.stringify({ ...base, body, full: true });
+  if (Buffer.byteLength(full) <= MAX_PAYLOAD_BYTES) return full;
+  return JSON.stringify({ ...base, body: truncate(body, 400), full: false });
+}
+
+/**
+ * POST /api/push/notify  { roomHash, messageId }
+ * Called by the sender's app right after a message was stored. The server re-reads the
+ * message from the database (the client can't inject text), notifies every subscribed device
+ * of the room except the sender's and those currently looking at the chat, in the recipient's
+ * language. Each message notifies at most once (write-once marker in the database).
+ */
+export async function POST(req: Request): Promise<Response> {
+  const origin = checkOrigin(req);
+  if (!origin.ok) return jsonResponse({ error: "forbidden", reason: origin.reason }, 403);
+
+  if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) {
+    return jsonResponse({ error: "unsupported_media_type" }, 415);
+  }
+  if (Number(req.headers.get("content-length") ?? "0") > MAX_BODY_BYTES) {
+    return jsonResponse({ error: "payload_too_large" }, 413);
+  }
+
+  const secret = getAppSecret();
+  if (!secret) return jsonResponse({ error: "server_misconfigured" }, 500);
+
+  const ipLimit = rateLimit(`push:ip:${hashedIp(req, secret)}`, LIMITS.ip.limit, LIMITS.ip.windowMs);
+  if (!ipLimit.ok) {
+    return jsonResponse({ error: "rate_limited" }, 429, { "retry-after": String(ipLimit.retryAfterSec) });
+  }
+
+  let body: unknown;
+  try {
+    const raw = await req.text();
+    if (raw.length > MAX_BODY_BYTES) return jsonResponse({ error: "payload_too_large" }, 413);
+    body = JSON.parse(raw);
+  } catch {
+    return jsonResponse({ error: "invalid_json" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return jsonResponse({ error: "invalid_body" }, 400);
+  const { roomHash, messageId } = body as Record<string, unknown>;
+  if (typeof roomHash !== "string" || !ROOM_HASH_RE.test(roomHash)) return jsonResponse({ error: "invalid_room" }, 400);
+  if (typeof messageId !== "string" || !PUSH_ID_RE.test(messageId)) {
+    return jsonResponse({ error: "invalid_message" }, 400);
+  }
+
+  if (!verifyToken(req.headers.get("x-app-token"), secret)) return jsonResponse({ error: "invalid_token" }, 401);
+
+  const roomLimit = rateLimit(`push:room:${roomHash}`, LIMITS.room.limit, LIMITS.room.windowMs);
+  const globalLimit = rateLimit("push:global", LIMITS.global.limit, LIMITS.global.windowMs);
+  if (!roomLimit.ok || !globalLimit.ok) return jsonResponse({ error: "rate_limited" }, 429, { "retry-after": "30" });
+
+  const vapid = getVapid();
+  if (!vapid) return jsonResponse({ error: "push_unavailable" }, 503);
+
+  const room = `rooms/${roomHash}`;
+  try {
+    const msg = parseMessage(await rtdbGet(`${room}/messages/${messageId}`));
+    if (!msg) return jsonResponse({ error: "not_found" }, 404);
+    if (Date.now() - msg.timestamp > MAX_MESSAGE_AGE_MS) return jsonResponse({ error: "too_old" }, 409);
+
+    const [subsRaw, presenceRaw] = await Promise.all([rtdbGet(`${room}/push`), rtdbGet(`${room}/presence`)]);
+    const presence = (presenceRaw && typeof presenceRaw === "object" ? presenceRaw : {}) as Record<string, unknown>;
+    const recipients = parseSubscriptions(subsRaw)
+      .filter((s) => s.deviceId !== msg.senderId)
+      .filter((s) => {
+        const seen = presence[s.deviceId];
+        return !(typeof seen === "number" && seen >= msg.timestamp - PRESENCE_WINDOW_MS);
+      })
+      .filter((s) => isAllowedEndpoint(s.endpoint))
+      .slice(0, MAX_RECIPIENTS);
+
+    if (recipients.length === 0) return jsonResponse({ sent: 0 });
+
+    // At most one notification round per message, even if notify is called repeatedly.
+    if (!(await rtdbCreateOnce(`${room}/notified/${messageId}`))) return jsonResponse({ sent: 0, duplicate: true });
+
+    // One translation per target language (falls back to the original text).
+    const langs = [...new Set(recipients.map((r) => r.lang))];
+    const bodies = new Map<LangCode, string>();
+    await Promise.all(
+      langs.map(async (lang) => {
+        let text = msg.text;
+        if (lang !== msg.sourceLang) {
+          try {
+            text = await translateText(msg.text, getLanguage(msg.sourceLang), getLanguage(lang), {
+              budgetMs: TRANSLATE_BUDGET_MS,
+            });
+          } catch (err) {
+            console.warn("[push] translation failed, sending original:", (err as Error).message);
+          }
+        }
+        bodies.set(lang, text);
+      }),
+    );
+
+    let sent = 0;
+    let removed = 0;
+    let failed = 0;
+    await Promise.all(
+      recipients.map(async (r) => {
+        const payload = buildPayload(messageId, roomHash, r.lang, msg, bodies.get(r.lang) ?? msg.text);
+        const status = await sendPush(r, payload, vapid);
+        if (status >= 200 && status < 300) {
+          sent++;
+        } else if (status === 404 || status === 410) {
+          // Subscription expired or revoked → clean up (only if it wasn't renewed meanwhile).
+          if (await rtdbDeleteIf(`${room}/push/${r.deviceId}`, "endpoint", r.endpoint).catch(() => false)) removed++;
+        } else {
+          failed++;
+          console.warn(`[push] push service answered ${status}`);
+        }
+      }),
+    );
+    return jsonResponse({ sent, removed, failed });
+  } catch (err) {
+    console.error("[push] notify failed:", (err as Error).message);
+    return jsonResponse({ error: "push_failed" }, 502);
+  }
+}

@@ -1,7 +1,9 @@
 "use client";
 
 import type { LangCode } from "./languages";
+import { HttpError, postWithToken } from "./appToken";
 import { readCachedTranslation, writeCachedTranslation } from "./translationCache";
+import { takeSwTranslation } from "./swTranslations";
 
 export type TranslationState =
   | { status: "pending" }
@@ -17,15 +19,6 @@ interface Job {
   attempt: number;
 }
 
-class HttpError extends Error {
-  constructor(
-    public status: number,
-    public retryAfter: number,
-  ) {
-    super(`HTTP ${status}`);
-  }
-}
-
 const CONCURRENCY = 2;
 const MAX_AUTO_RETRIES = 2;
 
@@ -33,15 +26,14 @@ const MAX_AUTO_RETRIES = 2;
  * Translation orchestrator (outside React, consumed via useSyncExternalStore).
  * - localStorage cache first (0 API calls on reload)
  * - small concurrency queue to stay below the server rate limit
- * - short-lived HMAC token from /api/token, refreshed on 401
+ * - short-lived HMAC token from /api/token, refreshed on 401 (lib/appToken.ts)
+ * - translations that arrived with a push notification are reused (no second API call)
  */
 class Translator {
   private states = new Map<string, TranslationState>();
   private listeners = new Set<() => void>();
   private queue: Job[] = [];
   private active = 0;
-  private token: { value: string; exp: number } | null = null;
-  private tokenPromise: Promise<string> | null = null;
   /** Number of network requests made to /api/translate (useful for tests/diagnostics). */
   apiCalls = 0;
 
@@ -128,42 +120,17 @@ class Translator {
     this.emit();
   }
 
-  private async getToken(forceRefresh = false): Promise<string> {
-    if (!forceRefresh && this.token && this.token.exp - 60_000 > Date.now()) return this.token.value;
-    if (!this.tokenPromise) {
-      this.tokenPromise = (async () => {
-        const res = await fetch("/api/token", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: "{}",
-          cache: "no-store",
-        });
-        if (!res.ok) throw new HttpError(res.status, Number(res.headers.get("retry-after") ?? 0));
-        const data = (await res.json()) as { token: string; expiresAt: number };
-        this.token = { value: data.token, exp: data.expiresAt };
-        return data.token;
-      })().finally(() => {
-        this.tokenPromise = null;
-      });
-    }
-    return this.tokenPromise;
-  }
-
-  private async translateRemote(job: Job, isRetry = false): Promise<string> {
-    const token = await this.getToken(isRetry);
+  private async translateRemote(job: Job): Promise<string> {
+    // Translation already delivered with a push notification → no API call needed.
+    const fromPush = await takeSwTranslation(job.id, job.targetLang);
+    if (fromPush) return fromPush;
     this.apiCalls++;
-    const res = await fetch("/api/translate", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-app-token": token },
-      body: JSON.stringify({
-        text: job.text,
-        sourceLang: job.sourceLang,
-        targetLang: job.targetLang,
-        roomHash: job.roomHash,
-      }),
-      cache: "no-store",
+    const res = await postWithToken("/api/translate", {
+      text: job.text,
+      sourceLang: job.sourceLang,
+      targetLang: job.targetLang,
+      roomHash: job.roomHash,
     });
-    if (res.status === 401 && !isRetry) return this.translateRemote(job, true);
     if (!res.ok) throw new HttpError(res.status, Number(res.headers.get("retry-after") ?? 0));
     const data = (await res.json()) as { translation?: unknown };
     if (typeof data.translation !== "string" || !data.translation.trim()) throw new HttpError(502, 0);

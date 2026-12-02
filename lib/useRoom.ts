@@ -15,6 +15,7 @@ import {
 } from "firebase/database";
 import { getDb } from "./firebase";
 import { isLangCode, MAX_MESSAGE_LENGTH, MAX_NAME_LENGTH, type LangCode } from "./languages";
+import { notifyPush } from "./push";
 import { getDeviceId, mutedStore } from "./session";
 import { playIncomingSound } from "./sound";
 
@@ -192,6 +193,7 @@ export function useRoom(roomHash: string) {
           sourceLang,
           timestamp: serverTimestamp(),
         });
+        notifyPush(roomHash, id); // stored → let the other devices know
       } finally {
         setPendingIds((prev) => {
           const next = new Set(prev);

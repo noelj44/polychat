@@ -136,7 +136,12 @@ async function callModel(
   return { status: 200, translation: translation.slice(0, 6000) };
 }
 
-export async function translateText(text: string, source: Language, target: Language): Promise<string> {
+export async function translateText(
+  text: string,
+  source: Language,
+  target: Language,
+  opts: { budgetMs?: number } = {},
+): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new TranslationError("not_configured", "GEMINI_API_KEY missing");
 
@@ -147,7 +152,7 @@ export async function translateText(text: string, source: Language, target: Lang
   const primary = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const models = [primary, ...FALLBACK_MODELS.filter((m) => m !== primary)];
   let lastStatus = 0;
-  const deadline = Date.now() + TOTAL_BUDGET_MS;
+  const deadline = Date.now() + Math.min(opts.budgetMs ?? TOTAL_BUDGET_MS, TOTAL_BUDGET_MS);
 
   for (const model of models) {
     let thinking = true;

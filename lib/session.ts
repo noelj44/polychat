@@ -68,6 +68,12 @@ export const installHintStore = createLocalStore<boolean>(
   (v) => (v ? "1" : "0"),
 );
 
+export const pushPromptStore = createLocalStore<boolean>(
+  "polyglot_push_prompt_dismissed",
+  (raw) => raw === "1",
+  (v) => (v ? "1" : "0"),
+);
+
 /** Stable random per-device id → reliably detects "my" messages even if names collide. */
 export function getDeviceId(): string {
   const key = "polyglot_device_id";

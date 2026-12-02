@@ -3,10 +3,15 @@
  * Caches only the app shell (HTML, hashed Next.js assets, icons, manifest).
  * NEVER cached: /api/* (translations, tokens) and any cross-origin traffic
  * (Firebase Realtime Database, Google APIs) → live messages are never stale.
+ *
+ * Push: shows a notification for every push message (required on iOS) and hands the
+ * translated text to the app via Cache Storage, so it isn't translated a second time.
  */
-const VERSION = "v2"; // bump → old caches (incl. old icons) are dropped on activate
+const VERSION = "v3"; // bump → old caches (incl. old icons) are dropped on activate
 const SHELL_CACHE = `polyglot-shell-${VERSION}`;
 const ASSET_CACHE = `polyglot-assets-${VERSION}`;
+const TRANSLATION_CACHE = "polyglot-tr"; // read by the app (lib/swTranslations.ts); kept across versions
+const MAX_TRANSLATIONS = 300;
 const SHELL_URLS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 const MAX_ASSET_ENTRIES = 120;
 
@@ -26,7 +31,9 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith("polyglot-") && k !== SHELL_CACHE && k !== ASSET_CACHE)
+            .filter(
+              (k) => k.startsWith("polyglot-") && k !== SHELL_CACHE && k !== ASSET_CACHE && k !== TRANSLATION_CACHE,
+            )
             .map((k) => caches.delete(k)),
         ),
       )
@@ -101,4 +108,71 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(staleWhileRevalidate(request));
   }
   // Everything else (RSC payloads, etc.) goes straight to the network.
+});
+
+// ---- Push notifications ------------------------------------------------------
+
+function str(v, max) {
+  return typeof v === "string" ? v.slice(0, max) : "";
+}
+
+async function showPush(data) {
+  let msg = {};
+  try {
+    msg = data ? data.json() : {};
+  } catch {
+    msg = { body: data ? data.text() : "" };
+  }
+  const id = str(msg.id, 40);
+  const lang = /^[a-z]{2}$/.test(msg.lang) ? msg.lang : "";
+  const body = str(msg.body, 4000);
+  const title = str(msg.title, 60) || "AşkımChat";
+
+  if (msg.full === true && id && lang && body) {
+    try {
+      const cache = await caches.open(TRANSLATION_CACHE);
+      await cache.put(
+        `/__push-tr/${encodeURIComponent(id)}/${lang}`,
+        new Response(body, { headers: { "content-type": "text/plain; charset=utf-8" } }),
+      );
+      trimCache(TRANSLATION_CACHE, MAX_TRANSLATIONS);
+    } catch {
+      /* optional optimisation only */
+    }
+  }
+
+  await self.registration.showNotification(title, {
+    body: body.length > 300 ? `${body.slice(0, 299)}…` : body,
+    icon: "/icon-192.png",
+    badge: "/badge-96.png",
+    tag: id || undefined,
+    timestamp: typeof msg.ts === "number" ? msg.ts : Date.now(),
+    data: { url: "/", room: str(msg.room, 16) || null },
+  });
+
+  if (self.navigator && "setAppBadge" in self.navigator) {
+    try {
+      const open = await self.registration.getNotifications();
+      await self.navigator.setAppBadge(open.length);
+    } catch {
+      /* badge is optional */
+    }
+  }
+}
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(showPush(event.data));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of windows) {
+        if (new URL(client.url).origin === self.location.origin && "focus" in client) return client.focus();
+      }
+      return self.clients.openWindow("/");
+    })(),
+  );
 });

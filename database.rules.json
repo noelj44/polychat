@@ -33,6 +33,47 @@
               ".validate": false
             }
           }
+        },
+        "push": {
+          ".read": "$roomId.matches(/^[a-f0-9]{64}$/)",
+          "$deviceId": {
+            ".write": "$roomId.matches(/^[a-f0-9]{64}$/) && $deviceId.matches(/^[A-Za-z0-9_-]{8,64}$/)",
+            ".validate": "newData.hasChildren(['endpoint', 'p256dh', 'auth', 'lang', 'muted', 'ts'])",
+            "endpoint": {
+              ".validate": "newData.isString() && newData.val().beginsWith('https://') && newData.val().length <= 1000"
+            },
+            "p256dh": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{80,100}={0,2}$/)"
+            },
+            "auth": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16,32}={0,2}$/)"
+            },
+            "lang": {
+              ".validate": "newData.isString() && newData.val().matches(/^(de|en|es|tr|fr|it|pt|ru|ar|pl|ja|ko|zh)$/)"
+            },
+            "muted": {
+              ".validate": "newData.isBoolean()"
+            },
+            "ts": {
+              ".validate": "newData.isNumber() && newData.val() == now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "presence": {
+          ".read": "$roomId.matches(/^[a-f0-9]{64}$/)",
+          "$deviceId": {
+            ".write": "$roomId.matches(/^[a-f0-9]{64}$/) && $deviceId.matches(/^[A-Za-z0-9_-]{8,64}$/)",
+            ".validate": "newData.isNumber() && newData.val() == now"
+          }
+        },
+        "notified": {
+          "$messageId": {
+            ".write": "$roomId.matches(/^[a-f0-9]{64}$/) && !data.exists() && newData.exists() && root.child('rooms').child($roomId).child('messages').child($messageId).exists()",
+            ".validate": "newData.isNumber() && newData.val() == now"
+          }
         }
       }
     }

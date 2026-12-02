@@ -1,5 +1,5 @@
 // Generates the PWA icons from one SVG design (run: npm run icons).
-// Output: public/icon-192.png, public/icon-512.png, public/icon-maskable-512.png,
+// Output: public/icon-192.png, public/icon-512.png, public/icon-maskable-512.png, public/badge-96.png,
 //         public/apple-touch-icon.png, app/icon.png, app/favicon.ico
 import sharp from "sharp";
 import { writeFile } from "node:fs/promises";
@@ -71,4 +71,13 @@ await png(anyIcon, 512, "public/icon-512.png");
 await png(maskable, 512, "public/icon-maskable-512.png");
 await png(fullBleed, 180, "public/apple-touch-icon.png"); // iOS rounds corners itself, no transparency
 await png(anyIcon, 64, "app/icon.png");
+// Notification badge (Android status bar): only the alpha channel is used → white emblem, transparent.
+const badge = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><mask id="m"><rect width="512" height="512" fill="#000"/>
+    <g transform="translate(${(512 - 512 * 1.35) / 2} ${(512 - 512 * 1.35) / 2}) scale(1.35)">
+      <circle cx="${x(0.5).toFixed(2)}" cy="256" r="${0.25 * K}" fill="#fff"/>
+      <circle cx="${x(0.5625).toFixed(2)}" cy="256" r="${0.2 * K}" fill="#000"/>
+      <polygon points="${starPoints}" fill="#fff"/></g></mask></defs>
+  <rect width="512" height="512" fill="#fff" mask="url(#m)"/></svg>`);
+await png(badge, 96, "public/badge-96.png");
 await ico(anyIcon, 32, "app/favicon.ico");

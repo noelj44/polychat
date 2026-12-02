@@ -6,11 +6,14 @@ import Composer from "./Composer";
 import InstallHint from "./InstallHint";
 import LanguageSelect from "./LanguageSelect";
 import MessageList from "./MessageList";
+import PushPrompt from "./PushPrompt";
 import { STRINGS, uiLangFor } from "@/lib/i18n";
 import { getLanguage, type LangCode } from "@/lib/languages";
 import { useLocalStore } from "@/lib/localStore";
-import { mutedStore, prefsStore, sessionStore, type ChatSession } from "@/lib/session";
+import { removePush } from "@/lib/push";
+import { mutedStore, prefsStore, pushPromptStore, sessionStore, type ChatSession } from "@/lib/session";
 import { unlockAudio } from "@/lib/sound";
+import { usePush } from "@/lib/usePush";
 import { useRoom } from "@/lib/useRoom";
 
 async function copyText(text: string): Promise<boolean> {
@@ -69,6 +72,9 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
   const t = STRINGS[uiLang];
   const lang = getLanguage(session.lang);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const push = usePush(session.roomHash, session.lang, muted);
+  const pushPromptDismissed = useLocalStore(pushPromptStore);
+  const showPushPrompt = push.status === "default" && pushPromptDismissed === false;
 
   const showToast = useCallback((text: string) => setToast({ id: Date.now(), text }), []);
 
@@ -89,7 +95,16 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
   }
 
   function leave() {
-    if (window.confirm(t.leaveConfirm)) sessionStore.set(null);
+    if (!window.confirm(t.leaveConfirm)) return;
+    void removePush(session.roomHash);
+    sessionStore.set(null);
+  }
+
+  async function handleEnablePush() {
+    const result = await push.enable();
+    if (result === "ok") showToast(t.pushEnabled);
+    else if (result === "denied") showToast(t.pushBlocked);
+    else if (result === "failed") showToast(t.pushFailed);
   }
 
   function handleSend(text: string) {
@@ -130,6 +145,7 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
             onClick={() => {
               unlockAudio();
               mutedStore.set(!muted);
+              showToast(muted ? t.unmutedToast : t.mutedToast);
             }}
           >
             {muted ? <BellOff className="h-5 w-5" /> : <Bell className="h-5 w-5" />}
@@ -145,11 +161,20 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
         )}
       </header>
 
-      <InstallHint
-        t={t}
-        compact
-        className="ml-[max(0.5rem,env(safe-area-inset-left))] mr-[max(0.5rem,env(safe-area-inset-right))] mt-2 shrink-0"
-      />
+      {showPushPrompt ? (
+        <PushPrompt
+          t={t}
+          onEnable={handleEnablePush}
+          onDismiss={() => pushPromptStore.set(true)}
+          className="ml-[max(0.5rem,env(safe-area-inset-left))] mr-[max(0.5rem,env(safe-area-inset-right))] mt-2 shrink-0"
+        />
+      ) : (
+        <InstallHint
+          t={t}
+          compact
+          className="ml-[max(0.5rem,env(safe-area-inset-left))] mr-[max(0.5rem,env(safe-area-inset-right))] mt-2 shrink-0"
+        />
+      )}
 
       <MessageList
         messages={messages}
