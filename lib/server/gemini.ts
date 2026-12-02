@@ -2,11 +2,15 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { Language } from "@/lib/languages";
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+// gemini-2.5-flash/-lite are no longer available to newly created projects (HTTP 404, Dec 2026),
+// so the default is the current fast "lite" model. Override with GEMINI_MODEL.
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 // Tried in order when the primary model is rate-limited, overloaded or retired.
-const FALLBACK_MODELS = ["gemini-2.5-flash-lite", "gemini-flash-latest"];
+// The *-latest aliases keep working when Google retires a pinned model version.
+const FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest"];
 const API_BASE = process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com";
-const TIMEOUT_MS = 15_000;
+const ATTEMPT_TIMEOUT_MS = 10_000;
+const TOTAL_BUDGET_MS = 22_000;
 
 export class TranslationError extends Error {
   constructor(
@@ -57,6 +61,7 @@ async function callModel(
   source: Language,
   target: Language,
   withThinkingConfig: boolean,
+  timeoutMs: number,
 ): Promise<{ status: number; translation?: string; detail?: string }> {
   const generationConfig: Record<string, unknown> = {
     temperature: 0.2,
@@ -68,8 +73,13 @@ async function callModel(
       required: ["translation"],
     },
   };
-  // Translation needs no reasoning → disable "thinking" for lower latency & cost.
-  if (withThinkingConfig) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  // Translation needs no reasoning → minimise "thinking" for lower latency & cost.
+  // Gemini 2.5 uses a token budget, Gemini 3+ uses thinking levels.
+  if (withThinkingConfig) {
+    generationConfig.thinkingConfig = model.startsWith("gemini-2.5")
+      ? { thinkingBudget: 0 }
+      : { thinkingLevel: "minimal" };
+  }
 
   const res = await fetch(`${API_BASE}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
@@ -85,7 +95,7 @@ async function callModel(
         { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_ONLY_HIGH" },
       ],
     }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
     cache: "no-store",
   });
 
@@ -127,13 +137,16 @@ export async function translateText(text: string, source: Language, target: Lang
   const primary = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const models = [primary, ...FALLBACK_MODELS.filter((m) => m !== primary)];
   let lastStatus = 0;
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
 
   for (const model of models) {
-    let thinking = model.startsWith("gemini-2.5-flash");
+    let thinking = true;
     for (let attempt = 0; attempt < 2; attempt++) {
+      const remaining = deadline - Date.now();
+      if (remaining < 1_500) break;
       let result: Awaited<ReturnType<typeof callModel>>;
       try {
-        result = await callModel(model, apiKey, text, source, target, thinking);
+        result = await callModel(model, apiKey, text, source, target, thinking, Math.min(ATTEMPT_TIMEOUT_MS, remaining));
       } catch (err) {
         console.warn(`[translate] ${model} network error:`, (err as Error).message);
         lastStatus = 504;
@@ -145,7 +158,7 @@ export async function translateText(text: string, source: Language, target: Lang
       }
       lastStatus = result.status;
       console.warn(`[translate] ${model} → ${result.status} ${result.detail ?? ""}`);
-      // Unsupported thinking config on an unknown model → retry the same model without it.
+      // Unsupported thinking config for this model → retry the same model without it.
       if (result.status === 400 && thinking) {
         thinking = false;
         continue;
@@ -157,7 +170,8 @@ export async function translateText(text: string, source: Language, target: Lang
       // Invalid key / bad request: other models won't help.
       throw new TranslationError("upstream", `Gemini rejected request (${lastStatus})`);
     }
-    // 404 (model retired), 429 (quota), 5xx → try next model
+    // 404 (model retired), 429 (quota), 5xx/timeout → try next model
+    if (Date.now() > deadline - 1_500) break;
   }
   throw new TranslationError(lastStatus === 429 ? "quota" : "upstream", `all models failed (${lastStatus})`);
 }

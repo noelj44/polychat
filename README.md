@@ -6,7 +6,8 @@ Echtzeit-Chat als installierbare PWA. Jeder schreibt in seiner Sprache, alle and
 
 - Next.js 16 (App Router, TypeScript) · Tailwind CSS 4 · lucide-react
 - Firebase Realtime Database (Spark-Tarif, 0 €) für Live-Nachrichten
-- Google Gemini (`gemini-2.5-flash`, Free Tier) für die Übersetzung, ausschließlich serverseitig über `POST /api/translate`
+- Google Gemini (`gemini-3.5-flash-lite`, Free Tier) für die Übersetzung, ausschließlich serverseitig über `POST /api/translate`
+  - `gemini-2.5-flash` ist für neu angelegte Google-Projekte nicht mehr verfügbar (HTTP 404, Stand 12/2026). Daher gilt die Kette `gemini-3.5-flash-lite` → `gemini-flash-lite-latest` → `gemini-flash-latest`, per `GEMINI_MODEL` überschreibbar.
 - Hosting auf Vercel (Hobby, 0 €)
 
 ---
@@ -39,7 +40,7 @@ Die App startet dann im Vollbild wie eine native App.
 | `NEXT_PUBLIC_FIREBASE_APP_ID` | Vercel | nein | Firebase-Web-Config |
 | **`GEMINI_API_KEY`** | Vercel (als **Sensitive** markieren) | **ja** | Übersetzung, nur serverseitig |
 | **`APP_SECRET`** | Vercel (**Sensitive**) | **ja** | Signiert kurzlebige API-Tokens, hasht IPs |
-| `GEMINI_MODEL` | optional | nein | Standard `gemini-2.5-flash` |
+| `GEMINI_MODEL` | optional | nein | Standard `gemini-3.5-flash-lite` |
 | `ALLOWED_ORIGINS` | optional | nein | Zusätzliche erlaubte Origins (eigene Domain) |
 
 Regeln:
@@ -55,7 +56,7 @@ Regeln:
 1. **Firebase:** [console.firebase.google.com](https://console.firebase.google.com). Projekt anlegen, dann *Build → Realtime Database → Datenbank erstellen* (z. B. `europe-west1`, **gesperrter Modus**).
 2. **Rules:** Im Tab *Regeln* den Inhalt von [`database.rules.json`](database.rules.json) einfügen und **Veröffentlichen**. Alternativ per CLI: `npx firebase-tools deploy --only database --project <id>`.
 3. **Web-App:** Unter *Projekteinstellungen → Meine Apps → Web (`</>`)* eine Web-App registrieren und die `firebaseConfig`-Werte übernehmen.
-4. **Gemini-Key:** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → *Create API key*.
+4. **Gemini-Key:** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → *Create API key*. Alternativ legst du in der Google Cloud Console des Firebase-Projekts einen API-Key an, beschränkt auf die „Generative Language API“. So ist dieses Projekt eingerichtet.
 5. **Vercel:** Repo importieren oder `npx vercel --prod` ausführen und alle Variablen aus der Tabelle setzen. Nach Änderungen an Variablen neu deployen.
 
 ---
@@ -77,7 +78,7 @@ Regeln:
 ### Bekannte Grenzen
 - Nachrichten liegen im Klartext in Firebase (keine Ende-zu-Ende-Verschlüsselung). Wer Raum-Name **und** PIN kennt, kann mitlesen. Nimm daher eine starke PIN.
 - Das In-Memory-Rate-Limit gilt pro Serverless-Instanz. Die harte Grenze ist das Gemini-Kontingent selbst.
-- Gemini-Free-Tier-Kontingente sind begrenzt. Bei 429 greift automatisch `gemini-2.5-flash-lite` bzw. `gemini-flash-latest`, sonst zeigt die App das Original mit Hinweis.
+- Gemini-Free-Tier-Kontingente sind begrenzt. Bei 429/503/404 greifen automatisch die Fallback-Modelle, sonst zeigt die App das Original mit Hinweis und „Erneut versuchen“.
 - Der Verlauf zeigt die letzten 200 Nachrichten pro Raum.
 
 ---
