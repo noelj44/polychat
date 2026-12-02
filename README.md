@@ -1,6 +1,6 @@
-# Polyglot Chat 💬🌍
+# AşkımChat 💬🇹🇷
 
-Echtzeit-Chat als installierbare PWA. Jeder schreibt in seiner Sprache, alle anderen lesen automatisch übersetzt.
+Echtzeit-Chat als installierbare PWA (Icon: türkische Flagge). Jeder schreibt in seiner Sprache, alle anderen lesen automatisch übersetzt. Technischer Projektname: `polyglot-chat`.
 
 **Live:** https://polyglot-chat-sf42.vercel.app
 

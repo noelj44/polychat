@@ -3,9 +3,9 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Polyglot Chat – Live-Übersetzung",
-    short_name: "Polyglot",
-    description: "Echtzeit-Chat mit automatischer Übersetzung – jeder schreibt und liest in seiner Sprache.",
+    name: "AşkımChat",
+    short_name: "AşkımChat",
+    description: "Chat mit Live-Übersetzung Deutsch ↔ Türkçe – jeder schreibt und liest in seiner Sprache.",
     start_url: "/",
     scope: "/",
     display: "standalone",

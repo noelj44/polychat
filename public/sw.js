@@ -1,10 +1,10 @@
-/* Polyglot Chat – Service Worker
+/* AşkımChat – Service Worker
  *
  * Caches only the app shell (HTML, hashed Next.js assets, icons, manifest).
  * NEVER cached: /api/* (translations, tokens) and any cross-origin traffic
  * (Firebase Realtime Database, Google APIs) → live messages are never stale.
  */
-const VERSION = "v1";
+const VERSION = "v2"; // bump → old caches (incl. old icons) are dropped on activate
 const SHELL_CACHE = `polyglot-shell-${VERSION}`;
 const ASSET_CACHE = `polyglot-assets-${VERSION}`;
 const SHELL_URLS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];

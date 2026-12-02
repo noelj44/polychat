@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import "./globals.css";
 
-const APP_NAME = "Polyglot Chat";
-const APP_DESCRIPTION = "Echtzeit-Chat mit automatischer Übersetzung – jeder schreibt und liest in seiner Sprache.";
+const APP_NAME = "AşkımChat";
+const APP_DESCRIPTION = "Chat mit Live-Übersetzung Deutsch ↔ Türkçe – jeder schreibt und liest in seiner Sprache.";
 
 export const metadata: Metadata = {
   title: APP_NAME,
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   applicationName: APP_NAME,
   appleWebApp: {
     capable: true,
-    title: "Polyglot",
+    title: APP_NAME,
     statusBarStyle: "black-translucent",
   },
   formatDetection: { telephone: false, email: false, address: false },

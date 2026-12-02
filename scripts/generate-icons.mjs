@@ -8,25 +8,29 @@ import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// Artwork in a 512 coordinate space (same as components/AppLogo.tsx).
+// Turkish flag emblem in a 512 coordinate space – same geometry as lib/flagArt.ts
+// (official construction sheet, G = flag height; crescent + star group centred).
+const RED = "#E30A17";
+const K = 480; // px per G
+const GROUP_CENTER = (0.25 + 0.8208333 + 0.125 * Math.cos(Math.PI / 5)) / 2;
+const x = (g) => 256 + (g - GROUP_CENTER) * K;
+const STAR_R = 0.125 * K;
+const STAR_INNER_R = (STAR_R * Math.cos((2 * Math.PI) / 5)) / Math.cos(Math.PI / 5);
+const starPoints = Array.from({ length: 10 }, (_, i) => {
+  const a = Math.PI + (i * Math.PI) / 5;
+  const r = i % 2 === 0 ? STAR_R : STAR_INNER_R;
+  return `${(x(0.8208333) + r * Math.cos(a)).toFixed(2)},${(256 + r * Math.sin(a)).toFixed(2)}`;
+}).join(" ");
 const art = `
-  <path d="M118 132h176a40 40 0 0 1 40 40v92a40 40 0 0 1-40 40h-96l-52 40v-40h-28a40 40 0 0 1-40-40v-92a40 40 0 0 1 40-40z" fill="#fff" fill-opacity=".38"/>
-  <path d="M140 184h120M140 222h86" stroke="#fff" stroke-width="22" stroke-linecap="round"/>
-  <path d="M218 236h176a40 40 0 0 1 40 40v84a40 40 0 0 1-40 40h-28v42l-54-42h-94a40 40 0 0 1-40-40v-84a40 40 0 0 1 40-40z" fill="#fff"/>
-  <circle cx="252" cy="318" r="17" fill="#2f7cf6"/>
-  <circle cx="306" cy="318" r="17" fill="#4a6ef0"/>
-  <circle cx="360" cy="318" r="17" fill="#5e5ce6"/>`;
+  <circle cx="${x(0.5).toFixed(2)}" cy="256" r="${0.25 * K}" fill="#fff"/>
+  <circle cx="${x(0.5625).toFixed(2)}" cy="256" r="${0.2 * K}" fill="${RED}"/>
+  <polygon points="${starPoints}" fill="#fff"/>`;
 
-const gradient = `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-  <stop offset="0" stop-color="#3a9bff"/><stop offset="1" stop-color="#5e5ce6"/></linearGradient></defs>`;
-
-/** rounded: transparent rounded corners ("any"); fullBleed: square ("maskable", Apple); scale: artwork size */
+/** rounded: transparent rounded corners ("any"); otherwise full-bleed square (maskable, Apple). */
 function svg({ rounded, scale }) {
-  const bg = rounded
-    ? `<rect width="512" height="512" rx="116" fill="url(#g)"/>`
-    : `<rect width="512" height="512" fill="url(#g)"/>`;
+  const bg = rounded ? `<rect width="512" height="512" rx="116" fill="${RED}"/>` : `<rect width="512" height="512" fill="${RED}"/>`;
   const offset = (512 - 512 * scale) / 2;
-  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${gradient}${bg}
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${bg}
     <g transform="translate(${offset} ${offset}) scale(${scale})">${art}</g></svg>`);
 }
 
@@ -58,9 +62,9 @@ async function ico(svgBuf, size, file) {
 }
 
 const anyIcon = svg({ rounded: true, scale: 1 });
-const fullBleed = svg({ rounded: false, scale: 0.92 });
-// Maskable: keep the artwork inside the 80 % safe zone.
-const maskable = svg({ rounded: false, scale: 0.72 });
+const fullBleed = svg({ rounded: false, scale: 1 });
+// Maskable: the emblem reaches ≈0.34 of the size from the centre (0.30 at scale 0.9) – inside the 0.4 safe zone.
+const maskable = svg({ rounded: false, scale: 0.9 });
 
 await png(anyIcon, 192, "public/icon-192.png");
 await png(anyIcon, 512, "public/icon-512.png");

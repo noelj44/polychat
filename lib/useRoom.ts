@@ -33,7 +33,7 @@ export type RoomStatus = "loading" | "ready" | "error";
 /** Newest messages kept live; older ones are fetched page by page on scroll-up. */
 const LIVE_LIMIT = 200;
 const PAGE_SIZE = 200;
-const BASE_TITLE = "Polyglot Chat";
+const BASE_TITLE = "AşkımChat";
 
 let hiddenUnread = 0;
 function bumpTitle() {

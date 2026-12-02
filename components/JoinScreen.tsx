@@ -75,8 +75,8 @@ export default function JoinScreen({ inviteRoom, currentRoom, onBackToCurrent, o
             </button>
           )}
           <div className="mb-7 flex flex-col items-center text-center">
-            <AppLogo className="mb-4 h-20 w-20 drop-shadow-[0_8px_24px_rgba(10,132,255,0.35)]" />
-            <h1 className="text-2xl font-semibold tracking-tight">Polyglot Chat</h1>
+            <AppLogo className="mb-4 h-20 w-20 drop-shadow-[0_8px_24px_rgba(227,10,23,0.35)]" />
+            <h1 className="text-2xl font-semibold tracking-tight">AşkımChat</h1>
             <p className="mt-1.5 text-[15px] text-muted">{t.appTagline}</p>
           </div>
 
