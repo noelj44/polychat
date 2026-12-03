@@ -58,6 +58,7 @@ export default function MessageList({
   const contentRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const autoScrollUntilRef = useRef(0);
+  const lastScrollTopRef = useRef(0);
   const lastIdRef = useRef<string | null>(null);
   // Scroll anchor while older messages are prepended: first rendered message + its screen position.
   const anchorRef = useRef<{ id: string; top: number } | null>(null);
@@ -180,6 +181,10 @@ export default function MessageList({
     if (!el) return;
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
     const atBottom = dist < 80;
+    // The smooth auto-scroll only moves down: moving up is the user → end the auto-scroll window,
+    // otherwise a resize right after sending (reply bar, translation) would yank the list down.
+    if (el.scrollTop < lastScrollTopRef.current - 1) autoScrollUntilRef.current = 0;
+    lastScrollTopRef.current = el.scrollTop;
     if (atBottom || Date.now() > autoScrollUntilRef.current) atBottomRef.current = atBottom;
     setShowJump(dist > 240);
     if (atBottom) setSeenId(messages[messages.length - 1]?.id ?? "");

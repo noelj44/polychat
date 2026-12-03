@@ -54,7 +54,7 @@ Neue Nachrichten erscheinen als Mitteilung auf dem Sperrbildschirm: Absender als
 - **Handy:** Nachricht **nach rechts wischen**. Sie erscheint dann hervorgehoben über dem Eingabefeld, die Tastatur öffnet sich. ✕ oder Escape bricht ab.
 - **Desktop:** Mit der Maus über die Nachricht fahren und auf ↩ klicken.
 - Die gesendete Antwort zeigt das Zitat (Absender + Textanfang) oben in der Blase, jeweils **in der Sprache des Lesers**. Ein Tipp auf das Zitat springt zur Originalnachricht und hebt sie kurz hervor.
-- Senkrechtes Wischen scrollt wie gewohnt. Nur ein deutlich waagerechter Wisch nach rechts löst die Antwort aus.
+- Ein Wisch nach rechts darf schräg sein (bis ca. 50°, typischer Daumenbogen). Steiler wird normal gescrollt. Auch ein kurzer, schneller Wisch löst aus.
 
 > 🇹🇷 **Türkçe:** Yanıtlamak için mesajı **sağa kaydır**. Masaüstünde mesajın üzerine gelip ↩ simgesine tıkla. Alıntıya dokununca orijinal mesaja gidilir.
 

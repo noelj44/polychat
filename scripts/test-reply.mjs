@@ -57,15 +57,17 @@ async function waitText(s, text) {
   );
 }
 
-/** Real touch drag: start in the middle of the element, move (dx, dy) in small steps. */
+/** Real touch drag: start in the middle of the element, move (dx, dy) in ~4 px steps like a
+ *  finger does (the direction is decided within the first few pixels). */
 async function drag(s, selector, dx, dy = 0, startAt = 0.5) {
   const box = await s.page.locator(selector).first().boundingBox();
   const x = box.x + box.width * startAt;
   const y = box.y + Math.min(box.height / 2, 30);
   const touch = (type, pts) => s.cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts });
+  const n = Math.max(3, Math.ceil(Math.hypot(dx, dy) / 4));
   await touch("touchStart", [{ x, y }]);
-  for (let i = 1; i <= 12; i++) {
-    await touch("touchMove", [{ x: x + (dx * i) / 12, y: y + (dy * i) / 12 }]);
+  for (let i = 1; i <= n; i++) {
+    await touch("touchMove", [{ x: x + (dx * i) / n, y: y + (dy * i) / n }]);
     await sleep(16);
   }
   await touch("touchEnd", []);
@@ -188,6 +190,64 @@ check(
 );
 check("quote in the bubble is clamped to two lines", await B.page.$eval(`${row("Tamam")} [data-testid="reply-quote-text"]`, (el) => getComputedStyle(el).webkitLineClamp === "2"));
 await B.page.screenshot({ path: `${shots}/reply-sender-tr.png` });
+
+// ---- 4b) Swipe angle vs. scrolling, quick flick -------------------------------------------
+const listScroll = (s) => s.page.$eval('[data-testid="message-list"]', (el) => el.scrollTop);
+/** Scrolls the list to its middle and returns a selector for a message row near the centre. */
+async function midRow(s) {
+  // The list sticks to the bottom while content grows (translations arriving) → wait until the
+  // middle position holds before measuring.
+  for (let i = 0; i < 20; i++) {
+    const target = await s.page.$eval('[data-testid="message-list"]', (el) => (el.scrollTop = (el.scrollHeight - el.clientHeight) / 2));
+    await sleep(300);
+    if (Math.abs((await listScroll(s)) - target) < 2) break;
+  }
+  const id = await s.page.$eval('[data-testid="message-list"]', (el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.left + 40, r.top + r.height / 2)?.closest('[data-testid="message"]')?.getAttribute("data-id");
+  });
+  return `[data-testid="message"][data-id="${id}"] .bubble-in`;
+}
+async function angled(s, deg, up = true, dist = 110) {
+  const sel = await midRow(s);
+  const before = await listScroll(s);
+  const rad = (deg * Math.PI) / 180;
+  await drag(s, sel, dist * Math.cos(rad), (up ? -1 : 1) * dist * Math.sin(rad), 0.15);
+  return { reply: await replyBar(s), scrolled: Math.abs((await listScroll(s)) - before) };
+}
+for (const [deg, up] of [[45, true], [45, false], [30, true]]) {
+  const g = await angled(B, deg, up);
+  check(`diagonal swipe ${deg}° ${up ? "up" : "down"}-right → reply, list does not scroll`, g.reply && g.scrolled < 2, `scrolled ${g.scrolled}px`);
+  if (g.reply) await B.page.click('[data-testid="reply-cancel"]');
+}
+for (const deg of [60, 75]) {
+  const g = await angled(B, deg);
+  check(`steep swipe ${deg}° → normal scrolling, no reply`, !g.reply && g.scrolled > 40, `scrolled ${g.scrolled}px`);
+  if (g.reply) await B.page.click('[data-testid="reply-cancel"]');
+}
+// DevTools touch input is too slow for a flick → in-page touch events with real timing.
+async function flick(s, dist, steps, interval) {
+  const sel = await midRow(s);
+  await s.page.$eval(sel, async (bubble, o) => {
+    const row = bubble.closest('[data-testid="message"]');
+    const b = bubble.getBoundingClientRect();
+    const x = b.left + 20, y = b.top + b.height / 2;
+    const mk = (cx, cy) => new Touch({ identifier: 7, target: row, clientX: cx, clientY: cy });
+    const fire = (type, list, changed) => row.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: list, targetTouches: list, changedTouches: changed }));
+    fire("touchstart", [mk(x, y)], [mk(x, y)]);
+    for (let i = 1; i <= o.steps; i++) {
+      await new Promise((res) => setTimeout(res, o.interval));
+      const p = mk(x + (o.dist * i) / o.steps, y - ((o.dist * i) / o.steps) * 0.3);
+      fire("touchmove", [p], [p]);
+    }
+    fire("touchend", [], [mk(x + o.dist, y - o.dist * 0.3)]);
+  }, { dist, steps, interval });
+  await sleep(400);
+  return replyBar(s);
+}
+check("quick flick (~32 px in ~40 ms) → reply", await flick(B, 32, 4, 10));
+await B.page.click('[data-testid="reply-cancel"]').catch(() => undefined);
+check("slow short drag (32 px in ~400 ms) → no reply", !(await flick(B, 32, 12, 33)));
 
 // ---- 5) Desktop: hover button + Escape ----------------------------------------------------
 const D = await join("Dora", "de", { viewport: { width: 1200, height: 800 } });
