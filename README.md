@@ -49,6 +49,17 @@ Neue Nachrichten erscheinen als Mitteilung auf dem Sperrbildschirm: Absender als
 
 ---
 
+## ↩️ Auf Nachrichten antworten
+
+- **Handy:** Nachricht **nach rechts wischen**. Sie erscheint dann hervorgehoben über dem Eingabefeld, die Tastatur öffnet sich. ✕ oder Escape bricht ab.
+- **Desktop:** Mit der Maus über die Nachricht fahren und auf ↩ klicken.
+- Die gesendete Antwort zeigt das Zitat (Absender + Textanfang) oben in der Blase, jeweils **in der Sprache des Lesers**. Ein Tipp auf das Zitat springt zur Originalnachricht und hebt sie kurz hervor.
+- Senkrechtes Wischen scrollt wie gewohnt. Nur ein deutlich waagerechter Wisch nach rechts löst die Antwort aus.
+
+> 🇹🇷 **Türkçe:** Yanıtlamak için mesajı **sağa kaydır**. Masaüstünde mesajın üzerine gelip ↩ simgesine tıkla. Alıntıya dokununca orijinal mesaja gidilir.
+
+---
+
 ## 🔐 Zugangsdaten-Verwaltung
 
 | Variable | Wo setzen | Geheim? | Zweck |
@@ -88,7 +99,7 @@ Regeln:
 ## 🛡️ Sicherheit (Kurzüberblick)
 
 - **Räume:** Der Browser berechnet `roomHash = SHA-256(Raum-Name + PIN)` per Web Crypto. In Firebase existiert nur `rooms/{roomHash}/…` mit `messages`, `push` (Push-Abos je Gerät), `presence` (Gerät hat den Chat gerade offen) und `notified` (Einmal-Marker je Nachricht). Raum-Name und PIN werden nie gespeichert oder übertragen.
-- **Firebase-Rules:** Lesen und Schreiben auf `/` und `/rooms` ist verboten, Räume lassen sich also nicht auflisten. Zugriff gibt es nur auf `rooms/<64-hex>/messages`. Das Schema wird strikt validiert: `sender` 1–30, `text` 1–1500, `sourceLang` aus der Whitelist, Server-Zeitstempel. Nachrichten sind append-only, Überschreiben und Löschen ist unmöglich.
+- **Firebase-Rules:** Lesen und Schreiben auf `/` und `/rooms` ist verboten, Räume lassen sich also nicht auflisten. Zugriff gibt es nur auf `rooms/<64-hex>/messages`. Das Schema wird strikt validiert: `sender` 1–30, `text` 1–1500, `sourceLang` aus der Whitelist, Server-Zeitstempel. Nachrichten sind append-only, Überschreiben und Löschen ist unmöglich. Antworten (`replyTo`) werden gegen die zitierte Nachricht geprüft: Sie muss im selben Raum existieren, Absender, Geräte-ID und Sprache müssen übereinstimmen, und der Zitattext (max. 300 Zeichen) muss der Anfang des Originaltextes sein. Ein gefälschtes Zitat ist damit nicht möglich.
 - **`/api/translate`:** Die Prüfungen laufen in dieser Reihenfolge:
   1. Origin/Referer + `Sec-Fetch-Site` → 403
   2. JSON-Pflicht → 415, Größenlimit → 413
@@ -139,6 +150,7 @@ GEMINI_API_KEY=test GEMINI_API_BASE=http://127.0.0.1:9999 APP_SECRET=$(openssl r
 
 node scripts/test-api.mjs http://localhost:3000 --expect-translation --rate-limit   # PWA + API-Security
 node scripts/e2e.mjs http://localhost:3000                                          # 3 Browser-Sessions DE/DE/TR (braucht playwright)
+node scripts/test-reply.mjs http://localhost:3000                                   # Wischen zum Antworten (echte Touch-Events), Zitat, Sprung
 node scripts/test-rules.mjs https://<deine-db>.firebasedatabase.app                 # Rules gegen Live-DB
 ```
 

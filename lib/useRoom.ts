@@ -19,6 +19,16 @@ import { notifyPush } from "./push";
 import { getDeviceId, mutedStore } from "./session";
 import { playIncomingSound } from "./sound";
 
+/** Quoted message of a reply. `text` is the start of the original text (rules enforce the match). */
+export interface ReplyRef {
+  id: string;
+  senderId: string;
+  sender: string;
+  text: string;
+  sourceLang: LangCode;
+  mine: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   sender: string;
@@ -27,6 +37,34 @@ export interface ChatMessage {
   sourceLang: LangCode;
   timestamp: number;
   mine: boolean;
+  replyTo?: ReplyRef;
+}
+
+/** Characters of the quoted text stored with a reply (whole code points → always a prefix). */
+const REPLY_SNIPPET_CHARS = 120;
+const PUSH_ID_RE = /^[A-Za-z0-9_-]{20}$/;
+
+function parseReply(v: unknown, deviceId: string): ReplyRef | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const r = v as Record<string, unknown>;
+  if (
+    typeof r.id !== "string" ||
+    !PUSH_ID_RE.test(r.id) ||
+    typeof r.senderId !== "string" ||
+    typeof r.sender !== "string" ||
+    typeof r.text !== "string" ||
+    !isLangCode(r.sourceLang)
+  ) {
+    return undefined;
+  }
+  return {
+    id: r.id,
+    senderId: r.senderId,
+    sender: r.sender.slice(0, MAX_NAME_LENGTH),
+    text: r.text.slice(0, 300),
+    sourceLang: r.sourceLang,
+    mine: r.senderId === deviceId,
+  };
 }
 
 export type RoomStatus = "loading" | "ready" | "error";
@@ -62,6 +100,7 @@ function parseMessage(id: string, v: unknown, deviceId: string): ChatMessage | n
     sourceLang: m.sourceLang,
     timestamp: m.timestamp,
     mine: m.senderId === deviceId,
+    replyTo: parseReply(m.replyTo, deviceId),
   };
 }
 
@@ -180,7 +219,7 @@ export function useRoom(roomHash: string) {
   }, [roomHash]);
 
   const send = useCallback(
-    async (sender: string, text: string, sourceLang: LangCode) => {
+    async (sender: string, text: string, sourceLang: LangCode, replyTo?: ChatMessage | null) => {
       const db = getDb();
       const msgRef = push(ref(db, `rooms/${roomHash}/messages`));
       const id = msgRef.key!;
@@ -192,6 +231,17 @@ export function useRoom(roomHash: string) {
           text: text.slice(0, MAX_MESSAGE_LENGTH),
           sourceLang,
           timestamp: serverTimestamp(),
+          ...(replyTo
+            ? {
+                replyTo: {
+                  id: replyTo.id,
+                  senderId: replyTo.senderId,
+                  sender: replyTo.sender,
+                  text: Array.from(replyTo.text).slice(0, REPLY_SNIPPET_CHARS).join(""),
+                  sourceLang: replyTo.sourceLang,
+                },
+              }
+            : {}),
         });
         notifyPush(roomHash, id); // stored → let the other devices know
       } finally {

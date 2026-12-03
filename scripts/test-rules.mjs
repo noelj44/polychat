@@ -61,6 +61,24 @@ await expect("client-forged timestamp denied", { path: msgPath, method: "POST", 
 await expect("extra field denied", { path: msgPath, method: "POST", body: { ...valid(), html: "<img onerror=x>" } }, false);
 await expect("number as text denied", { path: msgPath, method: "POST", body: { ...valid(), text: 42 } }, false);
 
+// ---- replies (quote must match the referenced message) -------------------
+const orig = valid();
+const reply = (over = {}) => ({
+  ...valid(),
+  text: "rules reply",
+  replyTo: { id, senderId: orig.senderId, sender: orig.sender, text: "rules", sourceLang: orig.sourceLang, ...over },
+});
+await expect("reply with matching quote accepted", { path: msgPath, method: "POST", body: reply() }, true);
+await expect("reply quoting the full text accepted", { path: msgPath, method: "POST", body: reply({ text: "rules test" }) }, true);
+await expect("reply to unknown message denied", { path: msgPath, method: "POST", body: reply({ id: "-Nunknownmessage0001" }) }, false);
+await expect("forged quote text denied", { path: msgPath, method: "POST", body: reply({ text: "I never said this" }) }, false);
+await expect("forged quote sender denied", { path: msgPath, method: "POST", body: reply({ sender: "Someone" }) }, false);
+await expect("forged quote senderId denied", { path: msgPath, method: "POST", body: reply({ senderId: "otherdevice01" }) }, false);
+await expect("wrong quote language denied", { path: msgPath, method: "POST", body: reply({ sourceLang: "tr" }) }, false);
+await expect("extra quote field denied", { path: msgPath, method: "POST", body: reply({ html: "<b>x</b>" }) }, false);
+await expect("incomplete quote denied", { path: msgPath, method: "POST", body: { ...valid(), replyTo: { id } } }, false);
+await expect("empty quote text denied", { path: msgPath, method: "POST", body: reply({ text: "" }) }, false);
+
 // ---- push subscriptions -------------------------------------------------
 const pushPath = `rooms/${room}/push/rulesdevice01`;
 const sub = () => ({

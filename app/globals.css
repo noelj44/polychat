@@ -125,6 +125,20 @@ button:disabled {
   }
 }
 
+/* Jump to a quoted message: brief highlight of its row. */
+.reply-flash {
+  animation: reply-flash 1.5s ease-out;
+}
+@keyframes reply-flash {
+  0%,
+  35% {
+    background-color: rgba(255, 255, 255, 0.12);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .translating,
   .bubble-in,

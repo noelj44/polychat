@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Bell, BellOff, Link2, LogOut, WifiOff } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Bell, BellOff, Link2, LogOut, WifiOff, X } from "lucide-react";
 import Composer from "./Composer";
 import InstallHint from "./InstallHint";
 import LanguageSelect from "./LanguageSelect";
 import MessageList from "./MessageList";
 import PushPrompt from "./PushPrompt";
+import { ReplyBar } from "./ReplyQuote";
 import { STRINGS, uiLangFor } from "@/lib/i18n";
 import { getLanguage, type LangCode } from "@/lib/languages";
 import { useLocalStore } from "@/lib/localStore";
@@ -14,7 +15,7 @@ import { removePush } from "@/lib/push";
 import { mutedStore, prefsStore, pushPromptStore, sessionStore, type ChatSession } from "@/lib/session";
 import { unlockAudio } from "@/lib/sound";
 import { usePush } from "@/lib/usePush";
-import { useRoom } from "@/lib/useRoom";
+import { useRoom, type ChatMessage } from "@/lib/useRoom";
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -75,6 +76,15 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
   const push = usePush(session.roomHash, session.lang, muted);
   const pushPromptDismissed = useLocalStore(pushPromptStore);
   const showPushPrompt = push.status === "default" && pushPromptDismissed === false;
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  // Swipe/tap on a message → quote it above the input and open the keyboard
+  // (focus inside the gesture handler, otherwise iOS keeps the keyboard closed).
+  const handleReply = useCallback((msg: ChatMessage) => {
+    setReplyingTo(msg);
+    inputRef.current?.focus();
+  }, []);
 
   const showToast = useCallback((text: string) => setToast({ id: Date.now(), text }), []);
 
@@ -108,7 +118,8 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
   }
 
   function handleSend(text: string) {
-    send(session.name, text, session.lang).catch(() => showToast(t.sendFailed));
+    send(session.name, text, session.lang, replyingTo).catch(() => showToast(t.sendFailed));
+    setReplyingTo(null);
   }
 
   return (
@@ -187,9 +198,27 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
         roomHash={session.roomHash}
         uiLang={uiLang}
         t={t}
+        onReply={handleReply}
       />
 
-      <Composer onSend={handleSend} t={t} />
+      <Composer
+        onSend={handleSend}
+        t={t}
+        inputRef={inputRef}
+        onEscape={replyingTo ? () => setReplyingTo(null) : undefined}
+        top={
+          replyingTo && (
+            <ReplyBar
+              quote={replyingTo}
+              targetLang={session.lang}
+              roomHash={session.roomHash}
+              onCancel={() => setReplyingTo(null)}
+              cancelIcon={<X className="h-4 w-4" />}
+              t={t}
+            />
+          )
+        }
+      />
 
       {toast && (
         <div

@@ -29,6 +29,27 @@
             "timestamp": {
               ".validate": "newData.isNumber() && newData.val() == now"
             },
+            "replyTo": {
+              ".validate": "newData.hasChildren(['id', 'senderId', 'sender', 'text', 'sourceLang'])",
+              "id": {
+                ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{20}$/) && root.child('rooms').child($roomId).child('messages').child(newData.val()).exists()"
+              },
+              "senderId": {
+                ".validate": "newData.isString() && newData.val() == root.child('rooms').child($roomId).child('messages').child(newData.parent().child('id').val()).child('senderId').val()"
+              },
+              "sender": {
+                ".validate": "newData.isString() && newData.val() == root.child('rooms').child($roomId).child('messages').child(newData.parent().child('id').val()).child('sender').val()"
+              },
+              "text": {
+                ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 300 && root.child('rooms').child($roomId).child('messages').child(newData.parent().child('id').val()).child('text').val().beginsWith(newData.val())"
+              },
+              "sourceLang": {
+                ".validate": "newData.isString() && newData.val() == root.child('rooms').child($roomId).child('messages').child(newData.parent().child('id').val()).child('sourceLang').val()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
             "$other": {
               ".validate": false
             }

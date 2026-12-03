@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, ChevronUp, Loader2, MessagesSquare } from "lucide-react";
 import MessageBubble from "./MessageBubble";
 import type { ChatMessage, RoomStatus } from "@/lib/useRoom";
@@ -38,6 +38,7 @@ interface Props {
   roomHash: string;
   uiLang: UiLang;
   t: Strings;
+  onReply?: (msg: ChatMessage) => void;
 }
 
 export default function MessageList({
@@ -51,6 +52,7 @@ export default function MessageList({
   roomHash,
   uiLang,
   t,
+  onReply,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -66,6 +68,22 @@ export default function MessageList({
   const timeFmt = useMemo(() => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }), [locale]);
 
   const dayKeys = useSyncExternalStore(subscribeMinute, getDayKeys, () => "|");
+
+  // Loaded messages by id → quotes can show the original's translation.
+  const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+
+  /** Tap on a quote: scroll to the original (if loaded) and highlight it briefly. */
+  const jumpTo = useCallback((id: string) => {
+    const el = scrollRef.current;
+    const node = el?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+    if (!el || !node) return;
+    atBottomRef.current = false;
+    node.scrollIntoView({ block: "center", behavior: "smooth" });
+    node.classList.remove("reply-flash");
+    void node.offsetWidth; // restart the animation
+    node.classList.add("reply-flash");
+    setTimeout(() => node.classList.remove("reply-flash"), 1600);
+  }, []);
 
   const items = useMemo<Item[]>(() => {
     const dateFmt = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "long" });
@@ -229,6 +247,9 @@ export default function MessageList({
               <MessageBubble
                 key={item.key}
                 msg={item.msg}
+                quoted={item.msg.replyTo ? byId.get(item.msg.replyTo.id) : undefined}
+                onReply={onReply}
+                onJumpTo={jumpTo}
                 first={item.first}
                 last={item.last}
                 pending={pendingIds.has(item.msg.id)}

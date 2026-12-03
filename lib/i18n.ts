@@ -72,6 +72,10 @@ const de = {
   pushEnabled: "Mitteilungen aktiviert",
   pushBlocked: "Mitteilungen sind blockiert – bitte in den Einstellungen erlauben.",
   pushFailed: "Mitteilungen konnten nicht aktiviert werden.",
+  reply: "Antworten",
+  replyingTo: "Antwort an",
+  cancelReply: "Antwort abbrechen",
+  jumpToMessage: "Zur zitierten Nachricht",
 };
 
 type Dict = typeof de;
@@ -138,6 +142,10 @@ const en: Dict = {
   pushEnabled: "Notifications enabled",
   pushBlocked: "Notifications are blocked – please allow them in your settings.",
   pushFailed: "Notifications could not be enabled.",
+  reply: "Reply",
+  replyingTo: "Replying to",
+  cancelReply: "Cancel reply",
+  jumpToMessage: "Go to quoted message",
 };
 
 const tr: Dict = {
@@ -202,6 +210,10 @@ const tr: Dict = {
   pushEnabled: "Bildirimler açıldı",
   pushBlocked: "Bildirimler engellendi – lütfen ayarlardan izin ver.",
   pushFailed: "Bildirimler açılamadı.",
+  reply: "Yanıtla",
+  replyingTo: "Yanıtlanan:",
+  cancelReply: "Yanıtı iptal et",
+  jumpToMessage: "Alıntılanan mesaja git",
 };
 
 export const STRINGS: Record<UiLang, Dict> = { de, en, tr };
