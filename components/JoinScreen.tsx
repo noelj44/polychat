@@ -6,6 +6,8 @@ import AppLogo from "./AppLogo";
 import LanguageSelect from "./LanguageSelect";
 import InstallHint from "./InstallHint";
 import { computeRoomHash } from "@/lib/crypto";
+import { saveRoomKey } from "@/lib/keyStore";
+import { deriveRoomKey } from "@/lib/photoCrypto";
 import { isFirebaseConfigured } from "@/lib/firebase";
 import { STRINGS, uiLangFor } from "@/lib/i18n";
 import {
@@ -50,6 +52,12 @@ export default function JoinScreen({ inviteRoom, currentRoom, onBackToCurrent, o
     setBusy(true);
     try {
       const roomHash = await computeRoomHash(cleanRoom, pin);
+      // Media key (end-to-end): derived on this device from room name + PIN; the PIN isn't stored.
+      try {
+        await saveRoomKey(roomHash, await deriveRoomKey(cleanRoom, pin));
+      } catch {
+        /* can be unlocked later from the chat */
+      }
       prefsStore.set({ name: cleanName, lang });
       onJoined({ name: cleanName, roomName: cleanRoom, roomHash, lang });
     } catch {

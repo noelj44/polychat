@@ -23,7 +23,8 @@ const csp = [
   "frame-src https://*.firebaseio.com https://*.firebasedatabase.app",
   "worker-src 'self'",
   "manifest-src 'self'",
-  "media-src 'self'",
+  // Decrypted photos/videos are shown from in-memory blob: URLs.
+  "media-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -34,7 +35,8 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+  // Camera + microphone only for this origin (in-app camera); nothing for embedded/third-party frames.
+  { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   // CSP only in production: the dev server needs eval for HMR.
   ...(isProd ? [{ key: "Content-Security-Policy", value: csp }] : []),

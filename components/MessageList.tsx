@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, ChevronUp, Loader2, MessagesSquare } from "lucide-react";
+import MediaBubble from "./MediaBubble";
 import MessageBubble from "./MessageBubble";
 import type { ChatMessage, RoomStatus } from "@/lib/useRoom";
 import type { LangCode } from "@/lib/languages";
@@ -248,6 +249,20 @@ export default function MessageList({
                   {item.label}
                 </span>
               </div>
+            ) : item.msg.media ? (
+              <MediaBubble
+                key={item.key}
+                msg={item.msg}
+                quoted={item.msg.replyTo ? byId.get(item.msg.replyTo.id) : undefined}
+                onReply={onReply}
+                onJumpTo={jumpTo}
+                first={item.first}
+                last={item.last}
+                pending={pendingIds.has(item.msg.id)}
+                targetLang={targetLang}
+                time={timeFmt.format(item.msg.timestamp)}
+                t={t}
+              />
             ) : (
               <MessageBubble
                 key={item.key}

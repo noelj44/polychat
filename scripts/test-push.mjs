@@ -465,6 +465,29 @@ const h2Push = (await until(async () => ((await pushesToB()).length > bBefore + 
 const h2Plain = h2Push ? decryptPush(h2Push, subB) : "{}";
 const h2Payload = JSON.parse(h2Plain);
 check("…marked as not reusable (full: false)", h2Payload.body === OUTAGE && h2Payload.full === false, h2Plain);
+
+// Photos/videos: fixed label in the recipient's language – nothing to translate, content stays encrypted.
+const mediaId = randomBytes(16).toString("hex");
+await dbPut(`rooms/${A.roomHash}/chunks/${mediaId}/0`, `${"A".repeat(16)}.${"B".repeat(64)}`);
+await dbPut(`rooms/${A.roomHash}/blobs/${mediaId}`, { kind: "image", viewOnce: true, n: 1, ts: { ".sv": "timestamp" } });
+const mediaMsg = await (
+  await fetch(`${DB}/rooms/${A.roomHash}/messages.json?ns=${NS}`, {
+    method: "POST",
+    body: JSON.stringify({ sender: "Anna", senderId: A.deviceId, sourceLang: "de", timestamp: { ".sv": "timestamp" }, media: { id: mediaId, kind: "image", w: 800, h: 600, viewOnce: true } }),
+  })
+).json();
+const mediaNotify = await A.page.evaluate(
+  async ({ roomHash, messageId }) => {
+    const t = await (await fetch("/api/token", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json();
+    const r = await fetch("/api/push/notify", { method: "POST", headers: { "content-type": "application/json", "x-app-token": t.token }, body: JSON.stringify({ roomHash, messageId }) });
+    return { status: r.status, body: await r.json() };
+  },
+  { roomHash: A.roomHash, messageId: mediaMsg.name },
+);
+check("photo message → push sent", mediaNotify.status === 200 && mediaNotify.body.sent === 1, JSON.stringify(mediaNotify));
+const mPush = await until(async () => ((await pushesToB()).length > bBefore + 2 ? (await pushesToB()).at(-1) : null), 5000);
+const mPayload = mPush ? JSON.parse(decryptPush(mPush, subB)) : {};
+check("…body is '📷 Fotoğraf' (recipient's language), not reusable as translation", mPayload.body === "📷 Fotoğraf" && mPayload.full === false, JSON.stringify(mPayload));
 await fetch(`${GEMINI}/reset`, { method: "POST" }); // Gemini is back
 const bg2 = await B.ctx.newPage();
 const cdp3 = await B.ctx.newCDPSession(bg2);

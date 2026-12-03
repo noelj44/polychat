@@ -1,4 +1,5 @@
 import { getLanguage, isLangCode, MAX_MESSAGE_LENGTH, MAX_NAME_LENGTH, type LangCode } from "@/lib/languages";
+import { MEDIA_EMOJI, MEDIA_LABELS } from "@/lib/mediaLabels";
 import { translateText } from "@/lib/server/gemini";
 import { rateLimit } from "@/lib/server/rateLimit";
 import { rtdbCreateOnce, rtdbDeleteIf, rtdbGet } from "@/lib/server/rtdb";
@@ -29,7 +30,9 @@ const LIMITS = {
 interface StoredMessage {
   sender: string;
   senderId: string;
+  /** "" for photos/videos. */
   text: string;
+  media?: "image" | "video";
   sourceLang: LangCode;
   timestamp: number;
 }
@@ -42,10 +45,12 @@ interface Subscription extends PushTarget {
 function parseMessage(v: unknown): StoredMessage | null {
   if (!v || typeof v !== "object") return null;
   const m = v as Record<string, unknown>;
+  const kind = m.media && typeof m.media === "object" ? (m.media as Record<string, unknown>).kind : undefined;
+  const media = kind === "image" || kind === "video" ? kind : undefined;
   if (
     typeof m.sender !== "string" ||
     typeof m.senderId !== "string" ||
-    typeof m.text !== "string" ||
+    (media === undefined && typeof m.text !== "string") ||
     typeof m.timestamp !== "number" ||
     !isLangCode(m.sourceLang)
   ) {
@@ -54,7 +59,8 @@ function parseMessage(v: unknown): StoredMessage | null {
   return {
     sender: m.sender.slice(0, MAX_NAME_LENGTH),
     senderId: m.senderId,
-    text: m.text.slice(0, MAX_MESSAGE_LENGTH),
+    text: media ? "" : (m.text as string).slice(0, MAX_MESSAGE_LENGTH),
+    ...(media ? { media } : {}),
     sourceLang: m.sourceLang,
     timestamp: m.timestamp,
   };
@@ -173,10 +179,15 @@ export async function POST(req: Request): Promise<Response> {
     if (!(await rtdbCreateOnce(`${room}/notified/${messageId}`))) return jsonResponse({ sent: 0, duplicate: true });
 
     // One translation per target language (falls back to the original text).
+    // Photos/videos: fixed label in the recipient's language, content stays end-to-end encrypted.
     const langs = [...new Set(recipients.map((r) => r.lang))];
     const bodies = new Map<LangCode, { text: string; translated: boolean }>();
     await Promise.all(
       langs.map(async (lang) => {
+        if (msg.media) {
+          bodies.set(lang, { text: `${MEDIA_EMOJI[msg.media]} ${MEDIA_LABELS[lang][msg.media]}`, translated: false });
+          return;
+        }
         if (lang === msg.sourceLang) return;
         try {
           const text = await translateText(msg.text, getLanguage(msg.sourceLang), getLanguage(lang), {

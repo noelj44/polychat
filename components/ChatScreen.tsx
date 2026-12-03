@@ -1,21 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellOff, Link2, LogOut, WifiOff, X } from "lucide-react";
+import CameraScreen from "./CameraScreen";
 import Composer from "./Composer";
 import InstallHint from "./InstallHint";
 import LanguageSelect from "./LanguageSelect";
+import MediaViewer from "./MediaViewer";
 import MessageList from "./MessageList";
 import PushPrompt from "./PushPrompt";
 import { ReplyBar } from "./ReplyQuote";
-import { STRINGS, uiLangFor } from "@/lib/i18n";
+import UnlockSheet from "./UnlockSheet";
+import { computeRoomHash } from "@/lib/crypto";
+import { STRINGS, UI_LOCALE, uiLangFor } from "@/lib/i18n";
 import { getLanguage, type LangCode } from "@/lib/languages";
 import { useLocalStore } from "@/lib/localStore";
+import { MediaContext, type MediaCtx } from "@/lib/mediaContext";
+import { deriveRoomKey } from "@/lib/photoCrypto";
 import { removePush } from "@/lib/push";
 import { mutedStore, prefsStore, pushPromptStore, sessionStore, type ChatSession } from "@/lib/session";
 import { unlockAudio } from "@/lib/sound";
 import { usePush } from "@/lib/usePush";
-import { useRoom, type ChatMessage } from "@/lib/useRoom";
+import { useRoom, type ChatMessage, type OutgoingMedia } from "@/lib/useRoom";
+import { useRoomKey } from "@/lib/useRoomKey";
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -67,7 +74,10 @@ function IconButton({
 }
 
 export default function ChatScreen({ session }: { session: ChatSession }) {
-  const { messages, status, connected, pendingIds, send, hasMore, loadingOlder, loadOlder } = useRoom(session.roomHash);
+  const { messages, status, connected, pendingIds, send, sendMedia, openedIds, hasMore, loadingOlder, loadOlder } = useRoom(
+    session.roomHash,
+  );
+  const { key: roomKey, setKey } = useRoomKey(session.roomHash);
   const muted = useLocalStore(mutedStore) ?? false;
   const uiLang = uiLangFor(session.lang);
   const t = STRINGS[uiLang];
@@ -78,6 +88,44 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
   const showPushPrompt = push.status === "default" && pushPromptDismissed === false;
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  // PIN sheet; `then` = what to do once unlocked (e.g. open the camera).
+  const [unlock, setUnlock] = useState<{ then?: () => void } | null>(null);
+  const [viewer, setViewer] = useState<{ msg: ChatMessage; blob: Blob } | null>(null);
+  const timeFmt = useMemo(() => new Intl.DateTimeFormat(UI_LOCALE[uiLang], { hour: "2-digit", minute: "2-digit" }), [uiLang]);
+
+  const mediaCtx = useMemo<MediaCtx>(
+    () => ({
+      roomHash: session.roomHash,
+      roomKey,
+      openedIds,
+      openViewer: (msg, blob) => setViewer({ msg, blob }),
+      requestUnlock: () => setUnlock({}),
+    }),
+    [session.roomHash, roomKey, openedIds],
+  );
+
+  function openCamera() {
+    if (roomKey === undefined) return; // key still loading (a few ms)
+    if (roomKey === null) setUnlock({ then: () => setCameraOpen(true) });
+    else setCameraOpen(true);
+  }
+
+  async function handleUnlock(pin: string): Promise<boolean> {
+    if ((await computeRoomHash(session.roomName, pin)) !== session.roomHash) return false;
+    await setKey(await deriveRoomKey(session.roomName, pin));
+    const then = unlock?.then;
+    setUnlock(null);
+    then?.();
+    return true;
+  }
+
+  async function handleSendMedia(media: OutgoingMedia, viewOnce: boolean, onProgress: (f: number) => void) {
+    if (!roomKey) throw new Error("no key");
+    await sendMedia(session.name, session.lang, media, viewOnce, roomKey, replyingTo, onProgress);
+    setReplyingTo(null);
+    setCameraOpen(false);
+  }
 
   // Swipe/tap on a message → quote it above the input and open the keyboard
   // (focus inside the gesture handler, otherwise iOS keeps the keyboard closed).
@@ -187,6 +235,7 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
         />
       )}
 
+      <MediaContext value={mediaCtx}>
       <MessageList
         messages={messages}
         status={status}
@@ -200,9 +249,11 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
         t={t}
         onReply={handleReply}
       />
+      </MediaContext>
 
       <Composer
         onSend={handleSend}
+        onOpenCamera={openCamera}
         t={t}
         inputRef={inputRef}
         onEscape={replyingTo ? () => setReplyingTo(null) : undefined}
@@ -219,6 +270,12 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
           )
         }
       />
+
+      {cameraOpen && roomKey && <CameraScreen t={t} onClose={() => setCameraOpen(false)} onSend={handleSendMedia} />}
+      {viewer && (
+        <MediaViewer msg={viewer.msg} blob={viewer.blob} time={timeFmt.format(viewer.msg.timestamp)} t={t} onClose={() => setViewer(null)} />
+      )}
+      {unlock && <UnlockSheet t={t} onCancel={() => setUnlock(null)} onUnlock={handleUnlock} />}
 
       {toast && (
         <div

@@ -60,6 +60,20 @@ Neue Nachrichten erscheinen als Mitteilung auf dem Sperrbildschirm: Absender als
 
 ---
 
+## 📷 Fotos & Videos (Ende-zu-Ende-verschlüsselt)
+
+- **Aufnehmen:** Das Kamera-Symbol links neben dem Eingabefeld öffnet die Kamera direkt. **Tippen** = Foto, **gedrückt halten** = Video (max. 30 s, Ring zeigt die Restzeit).
+- **Oben:** Schließen, Blitz, Kamera wechseln. Der Blitz der Frontkamera ist ein heller Bildschirmring (bei Fotos und während der ganzen Videoaufnahme). Der Blitz der Rückkamera erscheint nur, wenn der Browser die Taschenlampe freigibt (auf dem iPhone in der Regel nicht).
+- **Galerie:** Das Symbol links neben dem Auslöser öffnet die Galerie des Geräts. Fotos werden verkleinert. Videos werden nicht neu kodiert, deshalb gilt höchstens 8 MB und 30 s.
+- **Einmal-Ansicht (Standard):** Beim Öffnen wird das Medium entschlüsselt, auf dem Server gelöscht und erst danach angezeigt. Der Absender sieht „Geöffnet“. Ungeöffnete Einmal-Medien werden nach 30 Tagen gelöscht (vom ersten Gerät, das den Raum danach öffnet).
+- **„Im Chat speichern“** gibt es nur für Fotos. **Videos sind immer Einmal-Ansicht** (Speicherplatz: die Gratis-Datenbank hat 1 GB). Das erzwingen die Rules, nicht nur die App.
+- Videos der Frontkamera werden wie die Vorschau und die Fotos **gespiegelt** abgespielt.
+- **Verschlüsselung:** Der Schlüssel wird beim Beitreten aus Raum-Name + PIN abgeleitet (PBKDF2-SHA256, 600 000 Runden, AES-GCM-256, nicht exportierbar in IndexedDB). In Firebase liegt nur Chiffretext in 512-KiB-Stücken. Gespeicherte Fotos werden verschlüsselt im Gerät zwischengespeichert, entschlüsselt nur im Arbeitsspeicher.
+
+> 🇹🇷 **Türkçe:** Kamera simgesine dokun: **dokun** = fotoğraf, **basılı tut** = video (en fazla 30 sn). Varsayılan **tek seferlik**: açılınca sunucudan silinir. Fotoğraflar „Sohbette kaydet“ ile kalabilir, videolar her zaman tek seferliktir.
+
+---
+
 ## 🔐 Zugangsdaten-Verwaltung
 
 | Variable | Wo setzen | Geheim? | Zweck |
@@ -112,11 +126,14 @@ Regeln:
   - Pro Nachricht gibt es höchstens eine Mitteilungsrunde (Einmal-Marker, per Rules geschützt).
   - Push-Ziele nur an bekannte Push-Dienste (Google, Apple, Mozilla, Microsoft). Andere Adressen ruft der Server nie auf (SSRF-Schutz).
   - Inhalte sind Ende-zu-Ende für das Gerät verschlüsselt (aes128gcm, RFC 8291). Google und Apple sehen nur verschlüsselte Daten. Abgelaufene Abos (404/410) werden automatisch gelöscht.
+- **Fotos/Videos:** Ende-zu-Ende-verschlüsselt (siehe oben). Die Rules lassen Medien-Stücke nur einmal schreiben, die Metadaten erst nach dem ersten Stück, Löschen nur für Einmal-Medien, und eine Nachricht nur mit passenden Metadaten (Art, Einmal-Ansicht, Größe, Videolänge ≤ 31 s). Jedes Stück ist per AAD an Raum, Medium, Art und Position gebunden. Mitteilungen zeigen nur „📷 Foto“ / „🎥 Video“.
 - **XSS:** Nachrichten werden nur als Text gerendert (kein `dangerouslySetInnerHTML`). Dazu kommen CSP, `X-Frame-Options: DENY` und `nosniff`.
 - **Service Worker:** Er cacht nur die App-Shell. `/api/*` und Firebase-Traffic werden **nie** gecacht. Push-Nachrichten zeigt er immer als Mitteilung an (Pflicht auf iOS).
 
 ### Bekannte Grenzen
-- Nachrichten liegen im Klartext in Firebase (keine Ende-zu-Ende-Verschlüsselung). Wer Raum-Name **und** PIN kennt, kann mitlesen. Nimm daher eine starke PIN.
+- Textnachrichten liegen im Klartext in Firebase (Fotos und Videos sind Ende-zu-Ende-verschlüsselt). Wer Raum-Name **und** PIN kennt, kann mitlesen und Medien entschlüsseln. Nimm daher eine starke PIN.
+- **Einmal-Ansicht** verhindert keine Screenshots oder Bildschirmaufnahmen. In Räumen mit mehr als zwei Personen verbraucht der Erste, der öffnet, das Medium.
+- iPhone-Galerievideos (HEVC) laufen auf manchen Android-Geräten nicht.
 - Das In-Memory-Rate-Limit gilt pro Serverless-Instanz. Die harte Grenze ist das Gemini-Kontingent selbst.
 - Gemini-Free-Tier-Kontingente sind begrenzt. Bei 429/503/404 greifen automatisch die Fallback-Modelle, sonst zeigt die App das Original mit Hinweis und „Erneut versuchen“.
 - Räume schließen nie und Nachrichten bleiben dauerhaft gespeichert. Beim Öffnen lädt die App die letzten 200 Nachrichten, ältere kommen beim Hochscrollen seitenweise nach.
@@ -151,6 +168,7 @@ GEMINI_API_KEY=test GEMINI_API_BASE=http://127.0.0.1:9999 APP_SECRET=$(openssl r
 node scripts/test-api.mjs http://localhost:3000 --expect-translation --rate-limit   # PWA + API-Security
 node scripts/e2e.mjs http://localhost:3000                                          # 3 Browser-Sessions DE/DE/TR (braucht playwright)
 node scripts/test-reply.mjs http://localhost:3000                                   # Wischen zum Antworten (echte Touch-Events), Zitat, Sprung
+node scripts/test-media.mjs http://localhost:3000                                   # Kamera (Fake-Kamera), Foto/Video, Einmal-Ansicht, Verschlüsselung, Entsperren
 node scripts/test-rules.mjs https://<deine-db>.firebasedatabase.app                 # Rules gegen Live-DB
 ```
 

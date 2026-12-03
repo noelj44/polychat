@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Camera } from "lucide-react";
 import { MAX_MESSAGE_LENGTH } from "@/lib/languages";
 import type { Strings } from "@/lib/i18n";
 import { unlockAudio } from "@/lib/sound";
@@ -14,12 +14,14 @@ function isDesktopInput() {
 
 export default function Composer({
   onSend,
+  onOpenCamera,
   t,
   top,
   onEscape,
   inputRef,
 }: {
   onSend: (text: string) => void;
+  onOpenCamera?: () => void;
   t: Strings;
   /** Shown above the input row (e.g. the "replying to" preview). */
   top?: ReactNode;
@@ -72,6 +74,18 @@ export default function Composer({
     >
       {top}
       <div className="flex items-end gap-2">
+        {onOpenCamera && (
+          <button
+            type="button"
+            onClick={onOpenCamera}
+            aria-label={t.openCamera}
+            title={t.openCamera}
+            data-testid="camera-button"
+            className="mb-px -ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-mine transition hover:bg-white/5 active:scale-90"
+          >
+            <Camera className="h-[23px] w-[23px]" />
+          </button>
+        )}
         <div className="relative min-w-0 flex-1">
           <textarea
             ref={taRef}

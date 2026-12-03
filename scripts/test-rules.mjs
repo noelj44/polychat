@@ -79,6 +79,114 @@ await expect("extra quote field denied", { path: msgPath, method: "POST", body: 
 await expect("incomplete quote denied", { path: msgPath, method: "POST", body: { ...valid(), replyTo: { id } } }, false);
 await expect("empty quote text denied", { path: msgPath, method: "POST", body: reply({ text: "" }) }, false);
 
+// ---- media (end-to-end encrypted photos, stored in chunks) ---------------
+const hex32 = () => randomBytes(16).toString("hex");
+const chunkStr = (len = 2000) => `${"A".repeat(16)}.${"B".repeat(len)}`;
+const chunkPath = (b, i) => `rooms/${room}/chunks/${b}/${i}`;
+const blobPath = (b) => `rooms/${room}/blobs/${b}`;
+const meta = (over = {}) => ({ kind: "image", viewOnce: false, n: 1, ts: { ".sv": "timestamp" }, ...over });
+const mediaMsg = (b, over = {}) => ({
+  sender: "RulesTest",
+  senderId: "rulestest01",
+  sourceLang: "de",
+  timestamp: { ".sv": "timestamp" },
+  media: { id: b, kind: "image", w: 1200, h: 900, viewOnce: false, ...over },
+});
+
+const photo = hex32();
+await expect("blob meta without chunk 0 denied", { path: blobPath(photo), method: "PUT", body: meta() }, false);
+await expect("chunk upload accepted", { path: chunkPath(photo, 0), method: "PUT", body: chunkStr() }, true);
+await expect("chunk overwrite denied", { path: chunkPath(photo, 0), method: "PUT", body: chunkStr() }, false);
+await expect("chunk index 16 denied", { path: chunkPath(photo, 16), method: "PUT", body: chunkStr() }, false);
+await expect("non-numeric chunk index denied", { path: chunkPath(photo, "x"), method: "PUT", body: chunkStr() }, false);
+await expect("oversized chunk denied", { path: chunkPath(photo, 1), method: "PUT", body: "A".repeat(700_001) }, false);
+await expect("non-string chunk denied", { path: chunkPath(photo, 1), method: "PUT", body: { a: 1 } }, false);
+await expect("chunk with bad blob id denied", { path: chunkPath("nothex", 0), method: "PUT", body: chunkStr() }, false);
+await expect("unknown media kind denied", { path: blobPath(photo), method: "PUT", body: meta({ kind: "exe" }) }, false);
+await expect("chunk count 0 denied", { path: blobPath(photo), method: "PUT", body: meta({ n: 0 }) }, false);
+await expect("chunk count 17 denied", { path: blobPath(photo), method: "PUT", body: meta({ n: 17 }) }, false);
+await expect("fractional chunk count denied", { path: blobPath(photo), method: "PUT", body: meta({ n: 1.5 }) }, false);
+await expect("forged blob ts denied", { path: blobPath(photo), method: "PUT", body: meta({ ts: 1 }) }, false);
+await expect("extra blob field denied", { path: blobPath(photo), method: "PUT", body: meta({ name: "x" }) }, false);
+await expect("blob meta accepted", { path: blobPath(photo), method: "PUT", body: meta() }, true);
+await expect("blob meta overwrite denied", { path: blobPath(photo), method: "PUT", body: meta({ n: 2 }) }, false);
+await expect("chunk added after commit denied", { path: chunkPath(photo, 1), method: "PUT", body: chunkStr() }, false);
+await expect("normal photo: blob delete denied", { path: blobPath(photo), method: "DELETE" }, false);
+await expect("normal photo: chunk delete denied", { path: `rooms/${room}/chunks/${photo}`, method: "DELETE" }, false);
+await expect("blobs and chunks readable", { path: chunkPath(photo, 0) }, true);
+
+await expect("photo message accepted", { path: msgPath, method: "POST", body: mediaMsg(photo) }, true);
+await expect("photo message with unknown blob denied", { path: msgPath, method: "POST", body: mediaMsg(hex32()) }, false);
+await expect("media kind mismatch denied", { path: msgPath, method: "POST", body: mediaMsg(photo, { kind: "video" }) }, false);
+await expect("view-once flag mismatch denied", { path: msgPath, method: "POST", body: mediaMsg(photo, { viewOnce: true }) }, false);
+await expect("text + media in one message denied", { path: msgPath, method: "POST", body: { ...mediaMsg(photo), text: "x" } }, false);
+await expect("message without text and media denied", { path: msgPath, method: "POST", body: { ...valid(), text: undefined } }, false);
+await expect("absurd media size denied", { path: msgPath, method: "POST", body: mediaMsg(photo, { w: 99999 }) }, false);
+await expect("extra media field denied", { path: msgPath, method: "POST", body: mediaMsg(photo, { url: "https://evil.example/x.jpg" }) }, false);
+
+// An aborted upload (chunks, no metadata yet) can be cleaned up.
+const aborted = hex32();
+await expect("chunk of an aborted upload accepted", { path: chunkPath(aborted, 0), method: "PUT", body: chunkStr() }, true);
+await expect("aborted upload cleaned up", { path: `rooms/${room}/chunks/${aborted}`, method: "DELETE" }, true);
+
+// Videos: same storage, plus a duration (max. 30 s, small tolerance); always view once.
+const clip = hex32();
+await expect("video chunks accepted", { path: chunkPath(clip, 0), method: "PUT", body: chunkStr() }, true);
+await expect("second video chunk accepted", { path: chunkPath(clip, 1), method: "PUT", body: chunkStr() }, true);
+await expect("video saved in chat denied (videos are view once only)", { path: blobPath(clip), method: "PUT", body: meta({ kind: "video", n: 2 }) }, false);
+await expect("view-once video blob meta accepted", { path: blobPath(clip), method: "PUT", body: meta({ kind: "video", n: 2, viewOnce: true }) }, true);
+const videoMsg = (over = {}) => mediaMsg(clip, { kind: "video", dur: 12.4, viewOnce: true, ...over });
+await expect("video message accepted", { path: msgPath, method: "POST", body: videoMsg() }, true);
+await expect("mirrored front-camera video accepted", { path: msgPath, method: "POST", body: videoMsg({ mirror: true }) }, true);
+await expect("non-boolean mirror flag denied", { path: msgPath, method: "POST", body: videoMsg({ mirror: "yes" }) }, false);
+await expect("mirror flag on a photo denied", { path: msgPath, method: "POST", body: mediaMsg(photo, { mirror: true }) }, false);
+await expect("video claimed as saved denied", { path: msgPath, method: "POST", body: videoMsg({ viewOnce: false }) }, false);
+await expect("video without duration denied", { path: msgPath, method: "POST", body: videoMsg({ dur: undefined }) }, false);
+await expect("video longer than 31 s denied", { path: msgPath, method: "POST", body: videoMsg({ dur: 45 }) }, false);
+await expect("video with zero duration denied", { path: msgPath, method: "POST", body: videoMsg({ dur: 0 }) }, false);
+await expect("photo with a duration denied", { path: msgPath, method: "POST", body: mediaMsg(photo, { dur: 3 }) }, false);
+await expect("video claimed as photo denied", { path: msgPath, method: "POST", body: mediaMsg(clip, { viewOnce: true }) }, false);
+
+// Replies to a photo carry the kind instead of a text quote.
+const photoMsgs = await (await fetch(url(msgPath))).json();
+const photoMsgId = Object.entries(photoMsgs).find(([, m]) => m.media?.id === photo)?.[0] ?? "missing";
+const mediaReply = (over = {}) => ({ ...valid(), text: "nice", replyTo: { id: photoMsgId, senderId: "rulestest01", sender: "RulesTest", sourceLang: "de", kind: "image", ...over } });
+await expect("reply to a photo accepted", { path: msgPath, method: "POST", body: mediaReply() }, true);
+await expect("reply to a photo with invented text denied", { path: msgPath, method: "POST", body: mediaReply({ text: "fake quote" }) }, false);
+await expect("reply to a photo without kind denied", { path: msgPath, method: "POST", body: mediaReply({ kind: undefined }) }, false);
+await expect("reply to a photo with wrong kind denied", { path: msgPath, method: "POST", body: mediaReply({ kind: "video" }) }, false);
+await expect("reply to a text claiming a photo denied", { path: msgPath, method: "POST", body: reply({ kind: "image" }) }, false);
+await expect("photo replying to a text accepted", {
+  path: msgPath,
+  method: "POST",
+  body: { ...mediaMsg(photo), replyTo: { id, senderId: orig.senderId, sender: orig.sender, text: "rules", sourceLang: orig.sourceLang } },
+}, true);
+
+// View-once: opening deletes the ciphertext and leaves an "opened" marker (one atomic update).
+const once = hex32();
+await expect("view-once chunk accepted", { path: chunkPath(once, 0), method: "PUT", body: chunkStr() }, true);
+await expect("view-once blob accepted", { path: blobPath(once), method: "PUT", body: meta({ viewOnce: true }) }, true);
+await expect("view-once message accepted", { path: msgPath, method: "POST", body: mediaMsg(once, { viewOnce: true }) }, true);
+await expect("opened marker for a normal photo denied", { path: `rooms/${room}/views/${photo}`, method: "PUT", body: { by: "rulestest01", at: { ".sv": "timestamp" } } }, false);
+await expect("forged opened time denied", {
+  path: `rooms/${room}`,
+  method: "PATCH",
+  body: { [`chunks/${once}`]: null, [`blobs/${once}`]: null, [`views/${once}`]: { by: "rulestest02", at: 1 } },
+}, false);
+await expect("view-once consumed (delete + opened marker)", {
+  path: `rooms/${room}`,
+  method: "PATCH",
+  body: { [`chunks/${once}`]: null, [`blobs/${once}`]: null, [`views/${once}`]: { by: "rulestest02", at: { ".sv": "timestamp" } } },
+}, true);
+await expect("view-once ciphertext gone", { path: chunkPath(once, 0) }, true);
+const goneChunk = await (await fetch(url(chunkPath(once, 0)))).json();
+if (goneChunk !== null) failed++;
+console.log(`${goneChunk === null ? "✓" : "✗"} view-once chunk is null after opening`);
+await expect("opened marker readable", { path: `rooms/${room}/views` }, true);
+await expect("opened marker cannot be overwritten", { path: `rooms/${room}/views/${once}`, method: "PUT", body: { by: "rulestest03", at: { ".sv": "timestamp" } } }, false);
+await expect("re-upload into an opened view-once slot denied", { path: chunkPath(once, 0), method: "PUT", body: chunkStr() }, false);
+await expect("message for a consumed view-once photo denied (blob meta gone)", { path: msgPath, method: "POST", body: mediaMsg(once, { viewOnce: true }) }, false);
+
 // ---- push subscriptions -------------------------------------------------
 const pushPath = `rooms/${room}/push/rulesdevice01`;
 const sub = () => ({

@@ -13,7 +13,7 @@
           ".indexOn": ["timestamp"],
           "$messageId": {
             ".write": "$roomId.matches(/^[a-f0-9]{64}$/) && !data.exists() && newData.exists()",
-            ".validate": "newData.hasChildren(['sender', 'senderId', 'text', 'sourceLang', 'timestamp'])",
+            ".validate": "newData.hasChildren(['sender', 'senderId', 'sourceLang', 'timestamp']) && newData.hasChild('text') != newData.hasChild('media')",
             "sender": {
               ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30"
             },
@@ -29,8 +29,35 @@
             "timestamp": {
               ".validate": "newData.isNumber() && newData.val() == now"
             },
+            "media": {
+              ".validate": "newData.hasChildren(['id', 'kind', 'w', 'h', 'viewOnce']) && (newData.child('kind').val() == 'video') == newData.hasChild('dur')",
+              "id": {
+                ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/) && root.child('rooms').child($roomId).child('blobs').child(newData.val()).exists()"
+              },
+              "kind": {
+                ".validate": "newData.isString() && newData.val() == root.child('rooms').child($roomId).child('blobs').child(newData.parent().child('id').val()).child('kind').val()"
+              },
+              "w": {
+                ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 8192"
+              },
+              "h": {
+                ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 8192"
+              },
+              "viewOnce": {
+                ".validate": "newData.isBoolean() && newData.val() == root.child('rooms').child($roomId).child('blobs').child(newData.parent().child('id').val()).child('viewOnce').val()"
+              },
+              "dur": {
+                ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 31"
+              },
+              "mirror": {
+                ".validate": "newData.isBoolean() && newData.parent().child('kind').val() == 'video'"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
             "replyTo": {
-              ".validate": "newData.hasChildren(['id', 'senderId', 'sender', 'text', 'sourceLang'])",
+              ".validate": "newData.hasChildren(['id', 'senderId', 'sender', 'sourceLang']) && newData.hasChild('text') == root.child('rooms').child($roomId).child('messages').child(newData.child('id').val()).child('text').exists() && newData.hasChild('kind') == root.child('rooms').child($roomId).child('messages').child(newData.child('id').val()).child('media').exists()",
               "id": {
                 ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{20}$/) && root.child('rooms').child($roomId).child('messages').child(newData.val()).exists()"
               },
@@ -46,9 +73,60 @@
               "sourceLang": {
                 ".validate": "newData.isString() && newData.val() == root.child('rooms').child($roomId).child('messages').child(newData.parent().child('id').val()).child('sourceLang').val()"
               },
+              "kind": {
+                ".validate": "newData.isString() && newData.val() == root.child('rooms').child($roomId).child('messages').child(newData.parent().child('id').val()).child('media').child('kind').val()"
+              },
               "$other": {
                 ".validate": false
               }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "blobs": {
+          "$blobId": {
+            ".read": "$roomId.matches(/^[a-f0-9]{64}$/)",
+            ".write": "$roomId.matches(/^[a-f0-9]{64}$/) && $blobId.matches(/^[a-f0-9]{32}$/) && ((!data.exists() && newData.exists()) || (data.exists() && !newData.exists() && data.child('viewOnce').val() === true))",
+            ".validate": "newData.hasChildren(['kind', 'viewOnce', 'n', 'ts']) && root.child('rooms').child($roomId).child('chunks').child($blobId).child('0').exists() && (newData.child('kind').val() == 'image' || newData.child('viewOnce').val() == true)",
+            "kind": {
+              ".validate": "newData.isString() && newData.val().matches(/^(image|video)$/)"
+            },
+            "viewOnce": {
+              ".validate": "newData.isBoolean()"
+            },
+            "n": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 16"
+            },
+            "ts": {
+              ".validate": "newData.isNumber() && newData.val() == now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "chunks": {
+          "$blobId": {
+            ".read": "$roomId.matches(/^[a-f0-9]{64}$/)",
+            ".write": "$roomId.matches(/^[a-f0-9]{64}$/) && $blobId.matches(/^[a-f0-9]{32}$/) && data.exists() && !newData.exists() && (root.child('rooms').child($roomId).child('blobs').child($blobId).child('viewOnce').val() === true || !root.child('rooms').child($roomId).child('blobs').child($blobId).exists())",
+            "$chunk": {
+              ".write": "$roomId.matches(/^[a-f0-9]{64}$/) && $blobId.matches(/^[a-f0-9]{32}$/) && $chunk.matches(/^([0-9]|1[0-5])$/) && !data.exists() && newData.exists() && !root.child('rooms').child($roomId).child('blobs').child($blobId).exists() && !root.child('rooms').child($roomId).child('views').child($blobId).exists()",
+              ".validate": "newData.isString() && newData.val().length >= 40 && newData.val().length <= 700000"
+            }
+          }
+        },
+        "views": {
+          ".read": "$roomId.matches(/^[a-f0-9]{64}$/)",
+          "$blobId": {
+            ".write": "$roomId.matches(/^[a-f0-9]{64}$/) && $blobId.matches(/^[a-f0-9]{32}$/) && !data.exists() && newData.exists() && root.child('rooms').child($roomId).child('blobs').child($blobId).child('viewOnce').val() === true",
+            ".validate": "newData.hasChildren(['by', 'at'])",
+            "by": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{8,64}$/)"
+            },
+            "at": {
+              ".validate": "newData.isNumber() && newData.val() == now"
             },
             "$other": {
               ".validate": false

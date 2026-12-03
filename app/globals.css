@@ -84,7 +84,8 @@ button:disabled {
   cursor: default;
 }
 
-.translating {
+.translating,
+.shimmer {
   animation: pulse-soft 1.4s ease-in-out infinite;
 }
 @keyframes pulse-soft {
@@ -139,7 +140,35 @@ button:disabled {
   }
 }
 
+/* View-once viewer: discourage long-press "save" / drag (screenshots can't be prevented). */
+.no-save {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Front-camera "flash": warm ring light around the screen edge. */
+.camera-ring {
+  /* Solid warm-white ring + short soft edge; the centre stays clear so you still see yourself. */
+  box-shadow:
+    inset 0 0 0 clamp(28px, 10vw, 64px) #fff7ec,
+    inset 0 0 18px clamp(28px, 10vw, 64px) rgba(255, 247, 236, 0.7);
+  border-radius: 0;
+}
+.camera-blink {
+  animation: camera-blink 220ms ease-out forwards;
+}
+@keyframes camera-blink {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .shimmer,
   .translating,
   .bubble-in,
   .toast-in {
