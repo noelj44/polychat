@@ -24,6 +24,7 @@ const base = (process.argv[2] ?? "http://localhost:3000").replace(/\/$/, "");
 const shots = process.argv[3] ?? "push-shots";
 await mkdir(shots, { recursive: true });
 const PUSH = "https://localhost:9998";
+const GEMINI = "http://127.0.0.1:9999"; // scripts/mock-gemini.mjs (failure injection)
 const DB = "http://127.0.0.1:9000";
 const NS = "demo-polyglot-default-rtdb";
 const VAPID_PUBLIC = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
@@ -434,6 +435,81 @@ check("bad message id → 400", (await api({ ...valid, messageId: "../../x" }, {
 check("missing token → 401", (await api(valid, origin)) === 401);
 check("forged token → 401", (await api(valid, { ...origin, "x-app-token": "1.abc" })) === 401);
 check("unknown message → 404", (await api({ ...valid, messageId: "-Nzzzzzzzzzzzzzzzzzz" }, { ...origin, "x-app-token": tok })) === 404);
+
+// ---- 10b) Gemini hangs: push falls back to the original, the app still translates ---------
+const geminiHang = (match, count, mode = "hang") =>
+  fetch(`${GEMINI}/fail-next`, { method: "POST", body: JSON.stringify({ match, count, mode }) });
+// Unique texts per run: the server caches translations in memory across test runs.
+const run = randomBytes(3).toString("hex");
+const HICCUP = `Kurzer Hänger ${run}`;
+const OUTAGE = `Totalausfall ${run}`;
+const pushesToB = async () => (await received()).filter((r) => r.path === new URL(subB.endpoint).pathname);
+// B's app is closed, so only the push translation talks to Gemini (an open app would translate too).
+await B.page.close();
+await until(async () => (await dbGet(`rooms/${B.roomHash}/presence/${B.deviceId}`)) === null, 8000);
+
+// First model hangs → the fallback model still translates within the push budget.
+await geminiHang(HICCUP, 1);
+const bBefore = (await pushesToB()).length;
+const h1 = await send(A, HICCUP);
+check("Gemini hangs once → push still sent", h1.notify?.body?.sent === 1, JSON.stringify(h1.notify));
+const h1Push = (await until(async () => ((await pushesToB()).length > bBefore ? (await pushesToB()).at(-1) : null), 5000));
+const h1Payload = h1Push ? JSON.parse(decryptPush(h1Push, subB)) : {};
+check("…translated by the fallback model, reusable", h1Payload.body === `[tr] ${HICCUP}` && h1Payload.full === true, JSON.stringify(h1Payload));
+
+// Gemini hangs for the whole budget → push shows the original, but must not be reused as translation.
+await geminiHang(OUTAGE, 2);
+const h2 = await send(A, OUTAGE);
+check("Gemini down → push still sent (original text)", h2.notify?.body?.sent === 1, JSON.stringify(h2.notify));
+const h2Push = (await until(async () => ((await pushesToB()).length > bBefore + 1 ? (await pushesToB()).at(-1) : null), 5000));
+const h2Plain = h2Push ? decryptPush(h2Push, subB) : "{}";
+const h2Payload = JSON.parse(h2Plain);
+check("…marked as not reusable (full: false)", h2Payload.body === OUTAGE && h2Payload.full === false, h2Plain);
+await fetch(`${GEMINI}/reset`, { method: "POST" }); // Gemini is back
+const bg2 = await B.ctx.newPage();
+const cdp3 = await B.ctx.newCDPSession(bg2);
+await cdp3.send("ServiceWorker.enable");
+await cdp3.send("ServiceWorker.deliverPushMessage", { origin: base, registrationId: regId, data: h2Plain });
+await sleep(800);
+await bg2.close();
+await reopen(B);
+check(
+  "reopened app translates it (no untranslated fallback as 'translation')",
+  await B.page.waitForFunction(
+    (t) => [...document.querySelectorAll('[data-testid="message-text"]')].some((e) => e.textContent === t),
+    `[tr] ${OUTAGE}`,
+    { timeout: 10_000 },
+  ).then(() => true, () => false),
+);
+
+// Devices that stored such a fallback with the old version heal themselves on the next start.
+await B.page.evaluate((o) => localStorage.setItem(`cache_${o.id}_tr`, o.text), { id: h1.id, text: HICCUP });
+await B.page.close();
+await reopen(B);
+check(
+  "stored untranslated fallback (old version) is translated again",
+  await B.page.waitForFunction(
+    (t) => [...document.querySelectorAll('[data-testid="message-text"]')].some((e) => e.textContent === t),
+    `[tr] ${HICCUP}`,
+    { timeout: 10_000 },
+  ).then(() => true, () => false),
+);
+check("…and stored correctly", (await B.page.evaluate((id) => localStorage.getItem(`cache_${id}_tr`), h1.id)) === `[tr] ${HICCUP}`);
+
+// Gemini overloaded (503 on all models) for ~20 s → the open app keeps retrying and translates.
+const BUSY = `Überlastung ${run}`;
+await geminiHang(BUSY, 9, "503"); // 3 server requests × 3 models
+const errMark = B.errors.length; // the injected outage makes the browser log the failed requests (502)
+await send(A, BUSY);
+const busyStart = Date.now();
+const busyOk = await B.page.waitForFunction(
+  (t) => [...document.querySelectorAll('[data-testid="message-text"]')].some((e) => e.textContent === t),
+  `[tr] ${BUSY}`,
+  { timeout: 45_000 },
+).then(() => true, () => false);
+check("Gemini overloaded ~20 s → app retries and translates", busyOk, `${Math.round((Date.now() - busyStart) / 1000)} s`);
+B.errors.splice(errMark, Infinity, ...B.errors.slice(errMark).filter((e) => !e.includes("status of 502")));
+await fetch(`${GEMINI}/reset`, { method: "POST" });
 
 // ---- 11) Leaving the room ends notifications ---------------------------------------------
 await setHidden(B.page, false);

@@ -152,7 +152,10 @@ export async function translateText(
   const primary = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const models = [primary, ...FALLBACK_MODELS.filter((m) => m !== primary)];
   let lastStatus = 0;
-  const deadline = Date.now() + Math.min(opts.budgetMs ?? TOTAL_BUDGET_MS, TOTAL_BUDGET_MS);
+  const budget = Math.min(opts.budgetMs ?? TOTAL_BUDGET_MS, TOTAL_BUDGET_MS);
+  const deadline = Date.now() + budget;
+  // Leave time for a fallback model if the first request hangs (matters for tight budgets).
+  const attemptTimeout = Math.min(ATTEMPT_TIMEOUT_MS, Math.round(budget * 0.55));
 
   for (const model of models) {
     let thinking = true;
@@ -161,7 +164,7 @@ export async function translateText(
       if (remaining < 1_500) break;
       let result: Awaited<ReturnType<typeof callModel>>;
       try {
-        result = await callModel(model, apiKey, text, source, target, thinking, Math.min(ATTEMPT_TIMEOUT_MS, remaining));
+        result = await callModel(model, apiKey, text, source, target, thinking, Math.min(attemptTimeout, remaining));
       } catch (err) {
         console.warn(`[translate] ${model} network error:`, (err as Error).message);
         lastStatus = 504;

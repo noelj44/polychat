@@ -16,7 +16,7 @@ const MAX_MESSAGE_AGE_MS = 2 * 60_000;
 /** A device that reported presence this recently is looking at the chat → no notification. */
 const PRESENCE_WINDOW_MS = 35_000;
 const MAX_RECIPIENTS = 20;
-const TRANSLATE_BUDGET_MS = 8_000;
+const TRANSLATE_BUDGET_MS = 10_000;
 /** Encrypted push payloads are limited to 4 KB; stay well below. */
 const MAX_PAYLOAD_BYTES = 3_400;
 
@@ -84,11 +84,19 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
-function buildPayload(msgId: string, roomHash: string, lang: LangCode, msg: StoredMessage, body: string): string {
+function buildPayload(
+  msgId: string,
+  roomHash: string,
+  lang: LangCode,
+  msg: StoredMessage,
+  body: string,
+  translated: boolean,
+): string {
   const base = { v: 1, id: msgId, room: roomHash.slice(0, 16), lang, title: msg.sender, ts: msg.timestamp };
-  // Full text fits → the app can reuse it as the translation (no second Gemini call later).
+  // Complete translation fits → the app can reuse it (no second Gemini call later). Never for the
+  // untranslated fallback: the app would store the original as "translated".
   const full = JSON.stringify({ ...base, body, full: true });
-  if (Buffer.byteLength(full) <= MAX_PAYLOAD_BYTES) return full;
+  if (translated && Buffer.byteLength(full) <= MAX_PAYLOAD_BYTES) return full;
   return JSON.stringify({ ...base, body: truncate(body, 400), full: false });
 }
 
@@ -166,20 +174,18 @@ export async function POST(req: Request): Promise<Response> {
 
     // One translation per target language (falls back to the original text).
     const langs = [...new Set(recipients.map((r) => r.lang))];
-    const bodies = new Map<LangCode, string>();
+    const bodies = new Map<LangCode, { text: string; translated: boolean }>();
     await Promise.all(
       langs.map(async (lang) => {
-        let text = msg.text;
-        if (lang !== msg.sourceLang) {
-          try {
-            text = await translateText(msg.text, getLanguage(msg.sourceLang), getLanguage(lang), {
-              budgetMs: TRANSLATE_BUDGET_MS,
-            });
-          } catch (err) {
-            console.warn("[push] translation failed, sending original:", (err as Error).message);
-          }
+        if (lang === msg.sourceLang) return;
+        try {
+          const text = await translateText(msg.text, getLanguage(msg.sourceLang), getLanguage(lang), {
+            budgetMs: TRANSLATE_BUDGET_MS,
+          });
+          bodies.set(lang, { text, translated: true });
+        } catch (err) {
+          console.warn("[push] translation failed, sending original:", (err as Error).message);
         }
-        bodies.set(lang, text);
       }),
     );
 
@@ -188,7 +194,8 @@ export async function POST(req: Request): Promise<Response> {
     let failed = 0;
     await Promise.all(
       recipients.map(async (r) => {
-        const payload = buildPayload(messageId, roomHash, r.lang, msg, bodies.get(r.lang) ?? msg.text);
+        const body = bodies.get(r.lang);
+        const payload = buildPayload(messageId, roomHash, r.lang, msg, body?.text ?? msg.text, body?.translated ?? false);
         const status = await sendPush(r, payload, vapid);
         if (status >= 200 && status < 300) {
           sent++;

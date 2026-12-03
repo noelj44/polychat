@@ -71,7 +71,7 @@ function MessageBubble({ msg, quoted, first, last, pending, targetLang, roomHash
   const needsTranslation = sourceLang !== targetLang;
   const state = useSyncExternalStore(
     translator.subscribe,
-    () => (needsTranslation ? translator.get(id, targetLang) : undefined),
+    () => (needsTranslation ? translator.get(id, targetLang, text) : undefined),
     getServerSnapshot,
   );
   const [showOriginal, setShowOriginal] = useState(true);
@@ -84,7 +84,7 @@ function MessageBubble({ msg, quoted, first, last, pending, targetLang, roomHash
 
   // Translate lazily once the bubble is (nearly) visible → protects the free API quota.
   useEffect(() => {
-    if (!needsTranslation || translator.get(id, targetLang)) return;
+    if (!needsTranslation || translator.get(id, targetLang, text)) return;
     const el = rowRef.current;
     if (!el) return;
     const io = new IntersectionObserver(

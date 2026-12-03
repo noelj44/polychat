@@ -20,7 +20,9 @@ interface Job {
 }
 
 const CONCURRENCY = 2;
-const MAX_AUTO_RETRIES = 2;
+/** Waits before automatic retries. Gemini overload (503) often lasts tens of seconds, so the app
+ *  keeps trying for ~1 min before it shows "translation failed" with a manual retry button. */
+const RETRY_DELAYS_MS = [2_000, 6_000, 15_000, 30_000];
 
 /**
  * Translation orchestrator (outside React, consumed via useSyncExternalStore).
@@ -34,6 +36,8 @@ class Translator {
   private listeners = new Set<() => void>();
   private queue: Job[] = [];
   private active = 0;
+  /** Keys whose translation really is identical to the original (confirmed by the API this session). */
+  private sameAsOriginal = new Set<string>();
   /** Number of network requests made to /api/translate (useful for tests/diagnostics). */
   apiCalls = 0;
 
@@ -48,12 +52,18 @@ class Translator {
     this.listeners.forEach((l) => l());
   }
 
-  get(id: string, lang: LangCode): TranslationState | undefined {
+  /**
+   * `original`: the untranslated text, if known. A cached "translation" identical to it may be the
+   * untranslated fallback of a failed push translation (stored as translation by older versions)
+   * → it is ignored once per session, so the message is translated again.
+   */
+  get(id: string, lang: LangCode, original?: string): TranslationState | undefined {
     const k = `${id}_${lang}`;
     let s = this.states.get(k);
     if (!s) {
       const cached = readCachedTranslation(id, lang);
-      if (cached !== null) {
+      const suspicious = cached !== null && original !== undefined && cached === original && !this.sameAsOriginal.has(k);
+      if (cached !== null && !suspicious) {
         s = { status: "done", text: cached };
         this.states.set(k, s);
       }
@@ -69,7 +79,7 @@ class Translator {
   ) {
     if (msg.sourceLang === targetLang) return; // same language → never call the API
     const k = `${msg.id}_${targetLang}`;
-    const current = this.get(msg.id, targetLang);
+    const current = this.get(msg.id, targetLang, msg.text);
     if (current && !(force && current.status === "error")) return;
     this.states.set(k, { status: "pending" });
     this.emit();
@@ -99,16 +109,17 @@ class Translator {
     const k = `${job.id}_${job.targetLang}`;
     try {
       const text = await this.translateRemote(job);
+      if (text === job.text) this.sameAsOriginal.add(k);
       writeCachedTranslation(job.id, job.targetLang, text);
       this.states.set(k, { status: "done", text });
     } catch (err) {
       const status = err instanceof HttpError ? err.status : 0;
       const retriable = status === 0 || status === 429 || status >= 500;
-      if (retriable && job.attempt < MAX_AUTO_RETRIES) {
+      if (retriable && job.attempt < RETRY_DELAYS_MS.length) {
         const wait =
           err instanceof HttpError && err.retryAfter > 0
             ? Math.min(err.retryAfter, 30) * 1000
-            : 1500 * (job.attempt + 1);
+            : RETRY_DELAYS_MS[job.attempt];
         setTimeout(() => {
           this.queue.push({ ...job, attempt: job.attempt + 1 });
           this.pump();
@@ -123,7 +134,7 @@ class Translator {
   private async translateRemote(job: Job): Promise<string> {
     // Translation already delivered with a push notification → no API call needed.
     const fromPush = await takeSwTranslation(job.id, job.targetLang);
-    if (fromPush) return fromPush;
+    if (fromPush && fromPush !== job.text) return fromPush; // identical = untranslated fallback
     this.apiCalls++;
     const res = await postWithToken("/api/translate", {
       text: job.text,

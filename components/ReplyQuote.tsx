@@ -19,11 +19,11 @@ function useQuoteText(quote: Quote, original: ChatMessage | undefined, targetLan
   const needsTranslation = quote.sourceLang !== targetLang;
   const state = useSyncExternalStore(
     translator.subscribe,
-    () => (needsTranslation ? translator.get(quote.id, targetLang) : undefined),
+    () => (needsTranslation ? translator.get(quote.id, targetLang, original?.text) : undefined),
     noTranslation,
   );
   useEffect(() => {
-    if (needsTranslation && original && !translator.get(original.id, targetLang)) {
+    if (needsTranslation && original && !translator.get(original.id, targetLang, original.text)) {
       translator.request(original, targetLang, roomHash);
     }
   }, [needsTranslation, original, targetLang, roomHash]);
