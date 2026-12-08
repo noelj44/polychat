@@ -72,14 +72,14 @@ async function join(name, lang, ip) {
   const s = { ctx, page, errors: [] };
   page.on("console", (m) => m.type() === "error" && s.errors.push(m.text()));
   page.on("pageerror", (e) => s.errors.push(e.message));
-  await page.goto(base);
+  await page.goto(`${base}/?room=${encodeURIComponent(room)}`);
   await page.fill("#name", name);
   await page.fill("#room", room);
   await page.fill("#pin", pin);
   await page.selectOption("#lang", lang);
   await page.click('button[type="submit"]');
   await page.waitForSelector('[data-testid="chat-screen"]', { timeout: 30_000 });
-  s.roomHash = await page.evaluate(() => JSON.parse(localStorage.getItem("polyglot_session")).roomHash);
+  s.roomHash = await page.evaluate(() => localStorage.getItem("polyglot_active"));
   return s;
 }
 

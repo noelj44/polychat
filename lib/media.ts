@@ -1,8 +1,10 @@
 /**
- * End-to-end encrypted media (photos, videos) via the Realtime Database:
- *   rooms/{room}/chunks/{id}/{i} = "iv.ciphertext"               (≤ 16 × 512 KiB plaintext)
- *   rooms/{room}/blobs/{id}      = { kind, viewOnce, n, ts }      (written last = "commit")
- *   rooms/{room}/views/{id}      = { by, at }                     (view-once "opened" marker)
+ * End-to-end encrypted media (photos, videos) via the Realtime Database. {chat} is the chat's
+ * database path (chatPath): rooms/{roomHash} or dms/{uidA_uidB}; the key comes from the room PIN
+ * or, for 1:1 chats, from the partners' ECDH account keys (see useMediaKey).
+ *   {chat}/chunks/{id}/{i} = "iv.ciphertext"               (≤ 16 × 512 KiB plaintext)
+ *   {chat}/blobs/{id}      = { kind, viewOnce, n, ts }      (written last = "commit")
+ *   {chat}/views/{id}      = { by, at }                     (view-once "opened" marker)
  *
  * Photos "saved in chat": the ciphertext is cached in Cache Storage (still encrypted at rest)
  * so it is downloaded once per device; decrypted copies only live in memory.
@@ -10,6 +12,7 @@
  * ciphertext from the server.
  */
 import { get, ref, serverTimestamp, set, update } from "firebase/database";
+import { chatPath } from "./chatKey";
 import { randomId } from "./crypto";
 import { getDb } from "./firebase";
 import { CHUNK_BYTES, MAX_CHUNKS, decryptChunk, encryptChunk, type MediaKind } from "./photoCrypto";
@@ -69,24 +72,24 @@ function lruSet(id: string, p: Promise<Blob>) {
 // Not prefixed "polyglot-": the service worker deletes those caches on updates.
 const CACHE_NAME = "askimchat-media-v1";
 const CACHE_MAX = 300;
-const cacheKey = (roomHash: string, id: string) => `/__media/${roomHash}/${id}`;
+const cacheKey = (chatKey: string, id: string) => `/__media/${chatKey}/${id}`;
 const hasCaches = () => typeof caches !== "undefined";
 
-async function cacheGet(roomHash: string, m: MediaRef): Promise<string[] | null> {
+async function cacheGet(chatKey: string, m: MediaRef): Promise<string[] | null> {
   if (!hasCaches()) return null;
   try {
-    const res = await (await caches.open(CACHE_NAME)).match(cacheKey(roomHash, m.id));
+    const res = await (await caches.open(CACHE_NAME)).match(cacheKey(chatKey, m.id));
     return res ? (await res.text()).split("\n") : null;
   } catch {
     return null;
   }
 }
 
-async function cachePut(roomHash: string, m: MediaRef, payloads: string[]) {
+async function cachePut(chatKey: string, m: MediaRef, payloads: string[]) {
   if (!hasCaches()) return;
   try {
     const cache = await caches.open(CACHE_NAME);
-    await cache.put(cacheKey(roomHash, m.id), new Response(payloads.join("\n"), { headers: { "content-type": "text/plain" } }));
+    await cache.put(cacheKey(chatKey, m.id), new Response(payloads.join("\n"), { headers: { "content-type": "text/plain" } }));
     const keys = await cache.keys(); // insertion order → drop the oldest
     for (const k of keys.slice(0, Math.max(0, keys.length - CACHE_MAX))) await cache.delete(k);
   } catch {
@@ -95,9 +98,9 @@ async function cachePut(roomHash: string, m: MediaRef, payloads: string[]) {
 }
 
 // ---- server ------------------------------------------------------------------------------
-async function fetchPayloads(roomHash: string, m: MediaRef): Promise<string[]> {
+async function fetchPayloads(chatKey: string, m: MediaRef): Promise<string[]> {
   const db = getDb();
-  const metaSnap = await get(ref(db, `rooms/${roomHash}/blobs/${m.id}`));
+  const metaSnap = await get(ref(db, `${chatPath(chatKey)}/blobs/${m.id}`));
   if (!metaSnap.exists()) throw new MediaGoneError();
   const meta = metaSnap.val() as Record<string, unknown>;
   const n = meta.n;
@@ -106,17 +109,17 @@ async function fetchPayloads(roomHash: string, m: MediaRef): Promise<string[]> {
   }
   return Promise.all(
     Array.from({ length: n }, async (_, i) => {
-      const v = (await get(ref(db, `rooms/${roomHash}/chunks/${m.id}/${i}`))).val();
+      const v = (await get(ref(db, `${chatPath(chatKey)}/chunks/${m.id}/${i}`))).val();
       if (typeof v !== "string") throw new MediaGoneError();
       return v;
     }),
   );
 }
 
-async function decryptPayloads(key: CryptoKey, roomHash: string, m: MediaRef, payloads: string[]): Promise<Uint8Array<ArrayBuffer>> {
+async function decryptPayloads(key: CryptoKey, chatKey: string, m: MediaRef, payloads: string[]): Promise<Uint8Array<ArrayBuffer>> {
   const count = payloads.length;
   const parts = await Promise.all(
-    payloads.map((p, index) => decryptChunk(key, p, { roomHash, blobId: m.id, kind: m.kind, viewOnce: m.viewOnce, index, count })),
+    payloads.map((p, index) => decryptChunk(key, p, { chatKey, blobId: m.id, kind: m.kind, viewOnce: m.viewOnce, index, count })),
   );
   const out = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
   let off = 0;
@@ -132,7 +135,7 @@ async function decryptPayloads(key: CryptoKey, roomHash: string, m: MediaRef, pa
  * a message that references committed media). Returns the new media id.
  */
 export async function uploadMedia(
-  roomHash: string,
+  chatKey: string,
   key: CryptoKey,
   bytes: Uint8Array<ArrayBuffer>,
   kind: MediaKind,
@@ -148,37 +151,37 @@ export async function uploadMedia(
   try {
     for (let index = 0; index < count; index++) {
       const part = bytes.slice(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES);
-      const payload = await encryptChunk(key, part, { roomHash, blobId: id, kind, viewOnce, index, count });
-      await set(ref(db, `rooms/${roomHash}/chunks/${id}/${index}`), payload);
+      const payload = await encryptChunk(key, part, { chatKey, blobId: id, kind, viewOnce, index, count });
+      await set(ref(db, `${chatPath(chatKey)}/chunks/${id}/${index}`), payload);
       payloads.push(payload);
       onProgress?.((index + 1) / (count + 0.2));
     }
-    await set(ref(db, `rooms/${roomHash}/blobs/${id}`), { kind, viewOnce, n: count, ts: serverTimestamp() });
+    await set(ref(db, `${chatPath(chatKey)}/blobs/${id}`), { kind, viewOnce, n: count, ts: serverTimestamp() });
   } catch (err) {
     // Don't leave orphaned ciphertext behind (allowed while no metadata exists).
-    if (payloads.length) void set(ref(db, `rooms/${roomHash}/chunks/${id}`), null).catch(() => {});
+    if (payloads.length) void set(ref(db, `${chatPath(chatKey)}/chunks/${id}`), null).catch(() => {});
     throw err;
   }
   onProgress?.(1);
   if (!viewOnce) {
     // The sender sees their own media at once and never downloads it again.
     lruSet(id, Promise.resolve(toBlob(bytes)));
-    void cachePut(roomHash, { id, kind, viewOnce }, payloads);
+    void cachePut(chatKey, { id, kind, viewOnce }, payloads);
   }
   return id;
 }
 
 /** Photo saved in chat → decrypted Blob (memory LRU → encrypted local cache → server). */
-export function loadMedia(roomHash: string, key: CryptoKey, m: MediaRef): Promise<Blob> {
+export function loadMedia(chatKey: string, key: CryptoKey, m: MediaRef): Promise<Blob> {
   if (m.viewOnce || m.kind !== "image") return Promise.reject(new Error("view-once media must be consumed"));
   const hit = lruGet(m.id);
   if (hit) return hit;
   const p = (async () => {
-    let payloads = await cacheGet(roomHash, m);
+    let payloads = await cacheGet(chatKey, m);
     const fromCache = payloads !== null;
-    if (!payloads) payloads = await fetchPayloads(roomHash, m);
-    const blob = toBlob(await decryptPayloads(key, roomHash, m, payloads));
-    if (!fromCache) void cachePut(roomHash, m, payloads);
+    if (!payloads) payloads = await fetchPayloads(chatKey, m);
+    const blob = toBlob(await decryptPayloads(key, chatKey, m, payloads));
+    if (!fromCache) void cachePut(chatKey, m, payloads);
     return blob;
   })();
   lruSet(m.id, p);
@@ -190,10 +193,10 @@ export function loadMedia(roomHash: string, key: CryptoKey, m: MediaRef): Promis
  * View-once: download + decrypt, then atomically delete the ciphertext and record the
  * "opened" marker. Only returns the media once the server has confirmed the deletion.
  */
-export async function consumeViewOnce(roomHash: string, key: CryptoKey, m: MediaRef, viewerId: string): Promise<Blob> {
-  const bytes = await decryptPayloads(key, roomHash, m, await fetchPayloads(roomHash, m));
+export async function consumeViewOnce(chatKey: string, key: CryptoKey, m: MediaRef, viewerId: string): Promise<Blob> {
+  const bytes = await decryptPayloads(key, chatKey, m, await fetchPayloads(chatKey, m));
   try {
-    await update(ref(getDb(), `rooms/${roomHash}`), {
+    await update(ref(getDb(), `${chatPath(chatKey)}`), {
       [`chunks/${m.id}`]: null,
       [`blobs/${m.id}`]: null,
       [`views/${m.id}`]: { by: viewerId, at: serverTimestamp() },
@@ -209,7 +212,7 @@ export async function consumeViewOnce(roomHash: string, key: CryptoKey, m: Media
 const EXPIRED_KEY = "askimchat_expired_media";
 
 /** Deletes unopened view-once media older than VIEW_ONCE_TTL_MS (best effort, once per id). */
-export async function expireViewOnce(roomHash: string, items: Array<{ id: string; timestamp: number }>): Promise<void> {
+export async function expireViewOnce(chatKey: string, items: Array<{ id: string; timestamp: number }>): Promise<void> {
   const cutoff = Date.now() - VIEW_ONCE_TTL_MS;
   let done: string[] = [];
   try {
@@ -221,7 +224,7 @@ export async function expireViewOnce(roomHash: string, items: Array<{ id: string
   if (todo.length === 0) return;
   const db = getDb();
   for (const { id } of todo) {
-    await update(ref(db, `rooms/${roomHash}`), { [`chunks/${id}`]: null, [`blobs/${id}`]: null }).catch(() => {});
+    await update(ref(db, `${chatPath(chatKey)}`), { [`chunks/${id}`]: null, [`blobs/${id}`]: null }).catch(() => {});
     done.push(id);
   }
   try {

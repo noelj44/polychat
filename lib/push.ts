@@ -1,16 +1,20 @@
 "use client";
 
 import { onDisconnect, ref, remove, serverTimestamp, set } from "firebase/database";
+import { getIdToken } from "./account";
 import { postWithToken } from "./appToken";
+import { chatPath, chatTag, dmIdOf, isDmKey } from "./chatKey";
 import { getDb } from "./firebase";
 import type { LangCode } from "./languages";
 import { getDeviceId } from "./session";
 
 /**
  * Web Push on the client:
- * - one PushSubscription per device (VAPID public key below), registered per room under
- *   rooms/<hash>/push/<deviceId> together with the device's language and mute state
- * - presence (rooms/<hash>/presence/<deviceId>) while the chat is visible → no notification
+ * - one PushSubscription per device (VAPID public key below), registered together with the
+ *   device's language and mute state
+ *   - per room under rooms/<hash>/push/<deviceId>
+ *   - once per account under users/<uid>/push/<deviceId> (covers all 1:1 chats, also new ones)
+ * - presence (<chat>/presence/<deviceId>) while the chat is visible → no notification
  *   for messages the user is already looking at
  * - after sending, the sender's app asks /api/push/notify to notify the others
  */
@@ -104,20 +108,29 @@ async function currentSubscription(): Promise<PushSubscription> {
   return sub ?? reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
 }
 
-let lastWritten = "";
+/** Last registration written per database path (skips identical rewrites). */
+const lastWritten = new Map<string, string>();
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Ensures a push subscription exists and is registered for this room (idempotent, serialized). */
-export function syncPush(roomHash: string, lang: LangCode, muted: boolean): Promise<void> {
+/** Where this device registers for a chat: the room itself, or the account for 1:1 chats. */
+function registrationPath(target: { chatKey: string } | { uid: string }): string | null {
+  if ("uid" in target) return `users/${target.uid}/push/${getDeviceId()}`;
+  return isDmKey(target.chatKey) ? null : `${chatPath(target.chatKey)}/push/${getDeviceId()}`;
+}
+
+/** Ensures a push subscription exists and is registered (idempotent, serialized). */
+export function syncPush(target: { chatKey: string } | { uid: string }, lang: LangCode, muted: boolean): Promise<void> {
+  const path = registrationPath(target);
   const run = async () => {
     const json = (await currentSubscription()).toJSON();
     const endpoint = json.endpoint;
     const p256dh = json.keys?.p256dh;
     const auth = json.keys?.auth;
     if (!endpoint || !p256dh || !auth) throw new Error("incomplete push subscription");
-    const signature = JSON.stringify([roomHash, endpoint, p256dh, auth, lang, muted]);
-    if (signature === lastWritten) return;
-    await set(ref(getDb(), `rooms/${roomHash}/push/${getDeviceId()}`), {
+    if (!path) return;
+    const signature = JSON.stringify([endpoint, p256dh, auth, lang, muted]);
+    if (lastWritten.get(path) === signature) return;
+    await set(ref(getDb(), path), {
       endpoint,
       p256dh,
       auth,
@@ -125,16 +138,16 @@ export function syncPush(roomHash: string, lang: LangCode, muted: boolean): Prom
       muted,
       ts: serverTimestamp(),
     });
-    lastWritten = signature;
+    lastWritten.set(path, signature);
   };
   const result = queue.then(run, run);
   queue = result.catch(() => undefined);
   return result;
 }
 
-/** Asks for permission (must run inside a user gesture) and registers the device for this room. */
+/** Asks for permission (must run inside a user gesture) and registers the device. */
 export async function enablePush(
-  roomHash: string,
+  targets: Array<{ chatKey: string } | { uid: string }>,
   lang: LangCode,
   muted: boolean,
 ): Promise<"ok" | "denied" | "dismissed" | "failed"> {
@@ -148,7 +161,7 @@ export async function enablePush(
   pushStatusStore.refresh();
   if (permission !== "granted") return permission === "denied" ? "denied" : "dismissed";
   try {
-    await syncPush(roomHash, lang, muted);
+    await Promise.all(targets.map((t) => syncPush(t, lang, muted)));
     return "ok";
   } catch (err) {
     console.warn("Push subscription failed", err);
@@ -158,19 +171,36 @@ export async function enablePush(
 
 /** Leaving a room → this device gets no more notifications from it. */
 export async function removePush(roomHash: string): Promise<void> {
-  lastWritten = "";
-  await remove(ref(getDb(), `rooms/${roomHash}/push/${getDeviceId()}`)).catch(() => undefined);
+  const path = registrationPath({ chatKey: roomHash });
+  if (!path) return;
+  lastWritten.delete(path);
+  await remove(ref(getDb(), path)).catch(() => undefined);
 }
 
-/** Fire-and-forget: notify the other devices of the room about a stored message. */
-export function notifyPush(roomHash: string, messageId: string): void {
+/**
+ * Fire-and-forget: notify the other side about a stored message. 1:1 chats send the account's
+ * ID token: the server reads the chat with exactly the sender's database rights.
+ */
+export function notifyPush(chatKey: string, messageId: string): void {
   if (!VAPID_PUBLIC_KEY) return;
-  postWithToken("/api/push/notify", { roomHash, messageId }, { keepalive: true }).catch(() => undefined);
+  void (async () => {
+    if (!isDmKey(chatKey)) {
+      await postWithToken("/api/push/notify", { roomHash: chatKey, messageId }, { keepalive: true });
+      return;
+    }
+    const idToken = await getIdToken();
+    if (!idToken) return;
+    await postWithToken(
+      "/api/push/notify",
+      { dmId: dmIdOf(chatKey), messageId },
+      { keepalive: true, headers: { authorization: `Bearer ${idToken}` } },
+    );
+  })().catch(() => undefined);
 }
 
 /** Marks this device as "looking at the chat" while the page is visible. Returns a cleanup. */
-export function startPresence(roomHash: string): () => void {
-  const presenceRef = ref(getDb(), `rooms/${roomHash}/presence/${getDeviceId()}`);
+export function startPresence(chatKey: string): () => void {
+  const presenceRef = ref(getDb(), `${chatPath(chatKey)}/presence/${getDeviceId()}`);
   let timer: ReturnType<typeof setInterval> | null = null;
   const beat = () => {
     set(presenceRef, serverTimestamp()).catch(() => undefined);
@@ -201,12 +231,12 @@ export function startPresence(roomHash: string): () => void {
 }
 
 /** The chat is visible → its notifications are read: close them and update the app badge. */
-export async function clearRoomNotifications(roomHash: string): Promise<void> {
+export async function clearChatNotifications(chatKey: string): Promise<void> {
   try {
     if (!("serviceWorker" in navigator)) return;
     const reg = await navigator.serviceWorker.getRegistration();
     if (!reg) return;
-    const room = roomHash.slice(0, 16);
+    const room = chatTag(chatKey);
     const list = await reg.getNotifications();
     let open = 0;
     for (const n of list) {

@@ -23,19 +23,21 @@ import { unlockAudio } from "@/lib/sound";
 
 interface Props {
   inviteRoom: string | null;
-  currentRoom: string | null;
-  onBackToCurrent: () => void;
+  /** Signed-in account's display name (pre-fills the name field). */
+  defaultName?: string;
+  defaultLang?: LangCode;
+  onBack: () => void;
   onJoined: (session: ChatSession) => void;
 }
 
-export default function JoinScreen({ inviteRoom, currentRoom, onBackToCurrent, onJoined }: Props) {
+export default function JoinScreen({ inviteRoom, defaultName, defaultLang, onBack, onJoined }: Props) {
   // This component only mounts on the client (after hydration) → localStorage is safe here.
   const [initial] = useState(() => prefsStore.get());
-  const [name, setName] = useState(initial.name);
+  const [name, setName] = useState(initial.name || defaultName || "");
   const [roomName, setRoomName] = useState(inviteRoom ?? "");
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
-  const [lang, setLang] = useState<LangCode>(() => initial.lang ?? detectBrowserLang());
+  const [lang, setLang] = useState<LangCode>(() => initial.lang ?? defaultLang ?? detectBrowserLang());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const t = STRINGS[uiLangFor(lang)];
@@ -73,15 +75,9 @@ export default function JoinScreen({ inviteRoom, currentRoom, onBackToCurrent, o
     <div className="app-shell">
       <main className="flex flex-1 flex-col items-center overflow-y-auto overscroll-contain pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))]">
         <div className="my-auto w-full max-w-sm py-4">
-          {currentRoom && (
-            <button
-              type="button"
-              onClick={onBackToCurrent}
-              className="mb-4 inline-flex items-center gap-1.5 text-sm text-mine"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {currentRoom}
-            </button>
-          )}
+          <button type="button" onClick={onBack} className="mb-4 inline-flex items-center gap-1.5 text-sm text-mine" data-testid="join-back">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t.back}
+          </button>
           <div className="mb-7 flex flex-col items-center text-center">
             <AppLogo className="mb-4 h-20 w-20" />
             <h1 className="text-2xl font-semibold tracking-tight">PolyChat</h1>

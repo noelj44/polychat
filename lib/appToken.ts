@@ -34,12 +34,16 @@ export async function getAppToken(forceRefresh = false): Promise<string> {
 }
 
 /** POST JSON with the app token; retries once with a fresh token on 401. */
-export async function postWithToken(url: string, body: unknown, init: RequestInit = {}): Promise<Response> {
+export async function postWithToken(
+  url: string,
+  body: unknown,
+  init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {},
+): Promise<Response> {
   const attempt = async (fresh: boolean) =>
     fetch(url, {
       ...init,
       method: "POST",
-      headers: { "content-type": "application/json", "x-app-token": await getAppToken(fresh) },
+      headers: { ...init.headers, "content-type": "application/json", "x-app-token": await getAppToken(fresh) },
       body: JSON.stringify(body),
       cache: "no-store",
     });

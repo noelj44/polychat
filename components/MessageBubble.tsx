@@ -3,9 +3,10 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AlertCircle, Clock, Languages, Reply, RotateCw } from "lucide-react";
 import { BubbleQuote } from "./ReplyQuote";
-import type { ChatMessage } from "@/lib/useRoom";
+import type { ChatMessage } from "@/lib/useChat";
 import type { LangCode } from "@/lib/languages";
 import type { Strings } from "@/lib/i18n";
+import { isDmKey } from "@/lib/chatKey";
 import { colorFor } from "@/lib/nameColor";
 import { translator, type TranslationState } from "@/lib/translator";
 import { useSwipeReply } from "@/lib/useSwipeReply";
@@ -18,7 +19,7 @@ interface Props {
   last: boolean;
   pending: boolean;
   targetLang: LangCode;
-  roomHash: string;
+  chatKey: string;
   time: string;
   t: Strings;
   onReply?: (msg: ChatMessage) => void;
@@ -27,7 +28,7 @@ interface Props {
 
 const getServerSnapshot = (): TranslationState | undefined => undefined;
 
-function MessageBubble({ msg, quoted, first, last, pending, targetLang, roomHash, time, t, onReply, onJumpTo }: Props) {
+function MessageBubble({ msg, quoted, first, last, pending, targetLang, chatKey, time, t, onReply, onJumpTo }: Props) {
   const { id, text, sourceLang, mine } = msg;
   const needsTranslation = sourceLang !== targetLang;
   const state = useSyncExternalStore(
@@ -49,7 +50,7 @@ function MessageBubble({ msg, quoted, first, last, pending, targetLang, roomHash
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          translator.request({ id, text, sourceLang }, targetLang, roomHash);
+          translator.request({ id, text, sourceLang }, targetLang, chatKey);
           io.disconnect();
         }
       },
@@ -57,7 +58,7 @@ function MessageBubble({ msg, quoted, first, last, pending, targetLang, roomHash
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [needsTranslation, id, text, sourceLang, targetLang, roomHash]);
+  }, [needsTranslation, id, text, sourceLang, targetLang, chatKey]);
 
 
   const isPendingTranslation = needsTranslation && (!state || state.status === "pending");
@@ -116,7 +117,7 @@ function MessageBubble({ msg, quoted, first, last, pending, targetLang, roomHash
             mine ? "bg-mine" : "bg-theirs"
           } ${msg.replyTo ? "min-w-48" : "min-w-0"} ${bubbleShape}`}
         >
-          {!mine && first && (
+          {!mine && first && !isDmKey(chatKey) && (
             <p className="mb-0.5 truncate text-[13px] font-semibold" style={{ color: colorFor(msg.senderId) }}>
               {msg.sender}
             </p>
@@ -127,7 +128,7 @@ function MessageBubble({ msg, quoted, first, last, pending, targetLang, roomHash
               quote={msg.replyTo}
               original={quoted}
               targetLang={targetLang}
-              roomHash={roomHash}
+              chatKey={chatKey}
               inMine={mine}
               onJump={onJumpTo}
               t={t}
@@ -158,7 +159,7 @@ function MessageBubble({ msg, quoted, first, last, pending, targetLang, roomHash
               <button
                 type="button"
                 className="inline-flex items-center gap-1 font-semibold underline-offset-2 hover:underline"
-                onClick={() => translator.request({ id, text, sourceLang }, targetLang, roomHash, true)}
+                onClick={() => translator.request({ id, text, sourceLang }, targetLang, chatKey, true)}
               >
                 <RotateCw className="h-3 w-3" aria-hidden="true" />
                 {t.retry}

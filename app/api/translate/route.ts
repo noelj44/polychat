@@ -5,6 +5,7 @@ import { translateText, TranslationError } from "@/lib/server/gemini";
 
 const MAX_BODY_BYTES = 8 * 1024;
 const ROOM_HASH_RE = /^[a-f0-9]{64}$/;
+const DM_ID_RE = /^[A-Za-z0-9]{10,64}_[A-Za-z0-9]{10,64}$/;
 
 const LIMITS = {
   ip: { limit: 30, windowMs: 60_000 },
@@ -53,7 +54,7 @@ export async function POST(req: Request): Promise<Response> {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return jsonResponse({ error: "invalid_body" }, 400);
   }
-  const { text, sourceLang, targetLang, roomHash } = body as Record<string, unknown>;
+  const { text, sourceLang, targetLang, roomHash, dmId } = body as Record<string, unknown>;
 
   if (typeof text !== "string" || text.trim().length === 0) {
     return jsonResponse({ error: "invalid_text", detail: "text must be a non-empty string" }, 400);
@@ -67,16 +68,21 @@ export async function POST(req: Request): Promise<Response> {
   if (sourceLang === targetLang) {
     return jsonResponse({ error: "same_language" }, 400);
   }
-  if (typeof roomHash !== "string" || !ROOM_HASH_RE.test(roomHash)) {
-    return jsonResponse({ error: "invalid_room" }, 400);
-  }
+  // Only used for the per-chat rate limit: a room hash or a 1:1 chat id.
+  const chatId =
+    typeof roomHash === "string" && ROOM_HASH_RE.test(roomHash)
+      ? roomHash
+      : roomHash === undefined && typeof dmId === "string" && DM_ID_RE.test(dmId)
+        ? `dm:${dmId}`
+        : null;
+  if (!chatId) return jsonResponse({ error: "invalid_room" }, 400);
 
   // ---- app token ----------------------------------------------------------
   if (!verifyToken(req.headers.get("x-app-token"), secret)) {
     return jsonResponse({ error: "invalid_token" }, 401);
   }
 
-  const roomLimit = rateLimit(`tr:room:${roomHash}`, LIMITS.room.limit, LIMITS.room.windowMs);
+  const roomLimit = rateLimit(`tr:room:${chatId}`, LIMITS.room.limit, LIMITS.room.windowMs);
   const globalLimit = rateLimit("tr:global", LIMITS.global.limit, LIMITS.global.windowMs);
   if (!roomLimit.ok || !globalLimit.ok) {
     const retry = Math.max(roomLimit.ok ? 0 : roomLimit.retryAfterSec, globalLimit.ok ? 0 : globalLimit.retryAfterSec);

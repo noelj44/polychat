@@ -4,13 +4,14 @@ import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AlertCircle, Clock, ImageOff, Images, Loader2, Lock, Reply, RotateCw } from "lucide-react";
 import { BubbleQuote } from "./ReplyQuote";
 import type { Strings } from "@/lib/i18n";
+import { isDmKey } from "@/lib/chatKey";
 import type { LangCode } from "@/lib/languages";
 import { consumeViewOnce, loadMedia, MediaGoneError, VIEW_ONCE_TTL_MS } from "@/lib/media";
 import { useMediaContext } from "@/lib/mediaContext";
 import { colorFor } from "@/lib/nameColor";
 import { getDeviceId } from "@/lib/session";
 import { useObjectUrl } from "@/lib/useObjectUrl";
-import type { ChatMessage } from "@/lib/useRoom";
+import type { ChatMessage } from "@/lib/useChat";
 import { useSwipeReply } from "@/lib/useSwipeReply";
 
 /** "1" in a dashed circle – the usual view-once symbol. */
@@ -50,7 +51,7 @@ interface Props {
 }
 
 function MediaBubble({ msg, quoted, first, last, pending, targetLang, time, t, onReply, onJumpTo }: Props) {
-  const { roomHash, roomKey, openedIds, openViewer, requestUnlock } = useMediaContext();
+  const { chatKey, mediaKey, openedIds, openViewer, requestUnlock } = useMediaContext();
   const media = msg.media!;
   const { mine } = msg;
   const [state, setState] = useState<LoadState>("idle");
@@ -69,7 +70,7 @@ function MediaBubble({ msg, quoted, first, last, pending, targetLang, time, t, o
 
   // Saved photos: fetch + decrypt once the bubble is (nearly) on screen.
   useEffect(() => {
-    if (media.viewOnce || media.kind !== "image" || !roomKey) return;
+    if (media.viewOnce || media.kind !== "image" || !mediaKey) return;
     const el = rowRef.current;
     if (!el) return;
     let alive = true;
@@ -78,7 +79,7 @@ function MediaBubble({ msg, quoted, first, last, pending, targetLang, time, t, o
         if (!entries.some((e) => e.isIntersecting)) return;
         io.disconnect();
         setState("loading");
-        loadMedia(roomHash, roomKey, media).then(
+        loadMedia(chatKey, mediaKey, media).then(
           (b) => {
             if (!alive) return;
             setBlob(b);
@@ -94,13 +95,13 @@ function MediaBubble({ msg, quoted, first, last, pending, targetLang, time, t, o
       alive = false;
       io.disconnect();
     };
-  }, [media, roomHash, roomKey, attempt]);
+  }, [media, chatKey, mediaKey, attempt]);
 
   async function openViewOnce() {
-    if (!roomKey) return requestUnlock();
+    if (!mediaKey) return requestUnlock();
     setState("loading");
     try {
-      const b = await consumeViewOnce(roomHash, roomKey, media, getDeviceId());
+      const b = await consumeViewOnce(chatKey, mediaKey, media, getDeviceId());
       setState("idle");
       openViewer(msg, b);
     } catch (err) {
@@ -131,8 +132,8 @@ function MediaBubble({ msg, quoted, first, last, pending, targetLang, time, t, o
           ? t.viewOnceSent
           : state === "error"
             ? t.mediaLoadFailed
-            : !roomKey && roomKey !== undefined
-              ? t.mediaLocked
+            : !mediaKey && mediaKey !== undefined
+              ? (isDmKey(chatKey) ? t.mediaLockedPassword : t.mediaLocked)
               : t.tapToView;
     const canOpen = !mine && !done && state !== "loading";
     // On the own (blue) bubble the kind colours have too little contrast → white.
@@ -170,7 +171,7 @@ function MediaBubble({ msg, quoted, first, last, pending, targetLang, time, t, o
   } else {
     // Saved in chat – only photos (videos are always view once).
     const ratio = `${media.w} / ${media.h}`;
-    const locked = roomKey === null;
+    const locked = mediaKey === null;
     dataState = locked ? "locked" : state === "idle" ? "loading" : state;
     const overlay = locked ? (
       <button
@@ -180,7 +181,7 @@ function MediaBubble({ msg, quoted, first, last, pending, targetLang, time, t, o
         className="flex h-full min-h-28 w-full flex-col items-center justify-center gap-2 px-4 text-center text-[13px] text-white/75"
       >
         <Lock className="h-6 w-6" aria-hidden="true" />
-        {t.mediaLocked}
+        {(isDmKey(chatKey) ? t.mediaLockedPassword : t.mediaLocked)}
       </button>
     ) : state === "error" || state === "gone" ? (
       <button
@@ -278,14 +279,14 @@ function MediaBubble({ msg, quoted, first, last, pending, targetLang, time, t, o
           ref={bubbleRef}
           className={`bubble-in relative overflow-hidden rounded-[20px] text-white ${mine ? "bg-mine" : "bg-theirs"} ${bubbleShape}`}
         >
-          {!mine && first && (
+          {!mine && first && !isDmKey(chatKey) && (
             <p className="truncate px-3.5 pt-2 text-[13px] font-semibold" style={{ color: colorFor(msg.senderId) }}>
               {msg.sender}
             </p>
           )}
           {msg.replyTo && (
             <div className="px-2 pt-2">
-              <BubbleQuote quote={msg.replyTo} original={quoted} targetLang={targetLang} roomHash={roomHash} inMine={mine} onJump={onJumpTo} t={t} />
+              <BubbleQuote quote={msg.replyTo} original={quoted} targetLang={targetLang} chatKey={chatKey} inMine={mine} onJump={onJumpTo} t={t} />
             </div>
           )}
           {body}

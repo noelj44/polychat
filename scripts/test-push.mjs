@@ -178,7 +178,7 @@ async function join(label, name, lang, sub) {
   const ctx = await newContext(sub);
   const s = { label, ctx, errors: [], translateCalls: 0 };
   track(s, await ctx.newPage());
-  await s.page.goto(base);
+  await s.page.goto(`${base}/?room=${encodeURIComponent(room)}`);
   await s.page.fill("#name", name);
   await s.page.fill("#room", room);
   await s.page.fill("#pin", pin);
@@ -187,7 +187,7 @@ async function join(label, name, lang, sub) {
   await s.page.waitForSelector('[data-testid="chat-screen"]');
   await s.page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   s.deviceId = await s.page.evaluate(() => localStorage.getItem("polyglot_device_id"));
-  s.roomHash = await s.page.evaluate(() => JSON.parse(localStorage.getItem("polyglot_session")).roomHash);
+  s.roomHash = await s.page.evaluate(() => localStorage.getItem("polyglot_active"));
   return s;
 }
 
@@ -537,7 +537,7 @@ await fetch(`${GEMINI}/reset`, { method: "POST" });
 // ---- 11) Leaving the room ends notifications ---------------------------------------------
 await setHidden(B.page, false);
 await B.page.click('[data-testid="leave"]');
-await B.page.waitForSelector("#name");
+await B.page.waitForSelector('[data-testid="chat-list"]');
 check("leaving removes the subscription", await until(async () => (await dbGet(`rooms/${B.roomHash}/push/${B.deviceId}`)) === null, 5000));
 check("leaving removes presence", await until(async () => (await dbGet(`rooms/${B.roomHash}/presence/${B.deviceId}`)) === null, 5000));
 

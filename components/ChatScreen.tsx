@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff, Link2, LogOut, WifiOff, X } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, Link2, LogOut, WifiOff, X } from "lucide-react";
 import CameraScreen from "./CameraScreen";
+import ChatAvatar from "./ChatAvatar";
 import Composer from "./Composer";
 import InstallHint from "./InstallHint";
 import LanguageSelect from "./LanguageSelect";
@@ -11,20 +12,19 @@ import MessageList from "./MessageList";
 import PushPrompt from "./PushPrompt";
 import { ReplyBar } from "./ReplyQuote";
 import UnlockSheet from "./UnlockSheet";
-import { computeRoomHash } from "@/lib/crypto";
+import { isDmKey } from "@/lib/chatKey";
+import { markRead } from "@/lib/chats";
 import { STRINGS, UI_LOCALE, uiLangFor } from "@/lib/i18n";
 import { getLanguage, type LangCode } from "@/lib/languages";
 import { useLocalStore } from "@/lib/localStore";
 import { MediaContext, type MediaCtx } from "@/lib/mediaContext";
-import { deriveRoomKey } from "@/lib/photoCrypto";
-import { removePush } from "@/lib/push";
-import { mutedStore, prefsStore, pushPromptStore, sessionStore, type ChatSession } from "@/lib/session";
+import { mutedStore, pushPromptStore } from "@/lib/session";
 import { unlockAudio } from "@/lib/sound";
 import { usePush } from "@/lib/usePush";
-import { useRoom, type ChatMessage, type OutgoingMedia } from "@/lib/useRoom";
-import { useRoomKey } from "@/lib/useRoomKey";
+import { useChat, type ChatMessage, type OutgoingMedia } from "@/lib/useChat";
+import { useMediaKey } from "@/lib/useMediaKey";
 
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -48,7 +48,7 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-function IconButton({
+export function IconButton({
   label,
   onClick,
   children,
@@ -73,47 +73,95 @@ function IconButton({
   );
 }
 
-export default function ChatScreen({ session }: { session: ChatSession }) {
-  const { messages, status, connected, pendingIds, send, sendMedia, openedIds, hasMore, loadingOlder, loadOlder } = useRoom(
-    session.roomHash,
+/** What the chat screen shows: a room or a 1:1 chat. */
+export interface ChatTarget {
+  key: string;
+  /** Room name or the partner's display name. */
+  title: string;
+  /** Own display name in this chat. */
+  myName: string;
+  lang: LangCode;
+  /** Signed-in account (required for 1:1 chats). */
+  uid?: string;
+  /** Rooms: needed to unlock media with the PIN and for the invite link. */
+  roomName?: string;
+  /** 1:1 chats: own public key and the partner (null = account not available). */
+  ownPub?: string;
+  partner?: { uid: string; username: string; pub: string } | null;
+}
+
+interface Props {
+  chat: ChatTarget;
+  onBack: () => void;
+  onLangChange: (lang: LangCode) => void;
+  /** Rooms only: leave and remove from the chat list. */
+  onLeave?: () => void;
+}
+
+export default function ChatScreen({ chat, onBack, onLangChange, onLeave }: Props) {
+  const dm = isDmKey(chat.key);
+  const { messages, status, connected, pendingIds, send, sendMedia, openedIds, hasMore, loadingOlder, loadOlder } = useChat(
+    chat.key,
+    dm ? chat.uid : undefined,
   );
-  const { key: roomKey, setKey } = useRoomKey(session.roomHash);
+  const mediaKey = useMediaKey({
+    chatKey: chat.key,
+    roomName: chat.roomName,
+    uid: chat.uid,
+    ownPub: chat.ownPub,
+    partnerPub: chat.partner === undefined ? undefined : (chat.partner?.pub ?? null),
+  });
   const muted = useLocalStore(mutedStore) ?? false;
-  const uiLang = uiLangFor(session.lang);
+  const uiLang = uiLangFor(chat.lang);
   const t = STRINGS[uiLang];
-  const lang = getLanguage(session.lang);
+  const lang = getLanguage(chat.lang);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
-  const push = usePush(session.roomHash, session.lang, muted);
+  const push = usePush(chat.key, chat.lang, muted, chat.uid);
   const pushPromptDismissed = useLocalStore(pushPromptStore);
   const showPushPrompt = push.status === "default" && pushPromptDismissed === false;
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  // PIN sheet; `then` = what to do once unlocked (e.g. open the camera).
+  // PIN/password sheet; `then` = what to do once unlocked (e.g. open the camera).
   const [unlock, setUnlock] = useState<{ then?: () => void } | null>(null);
   const [viewer, setViewer] = useState<{ msg: ChatMessage; blob: Blob } | null>(null);
   const timeFmt = useMemo(() => new Intl.DateTimeFormat(UI_LOCALE[uiLang], { hour: "2-digit", minute: "2-digit" }), [uiLang]);
+  const key = mediaKey.key;
 
   const mediaCtx = useMemo<MediaCtx>(
     () => ({
-      roomHash: session.roomHash,
-      roomKey,
+      chatKey: chat.key,
+      mediaKey: key,
       openedIds,
       openViewer: (msg, blob) => setViewer({ msg, blob }),
       requestUnlock: () => setUnlock({}),
     }),
-    [session.roomHash, roomKey, openedIds],
+    [chat.key, key, openedIds],
   );
 
+  // Seen up to the newest message → no unread marker in the chat list.
+  const newest = messages.length ? messages[messages.length - 1].timestamp : 0;
+  useEffect(() => {
+    if (!newest) return;
+    const mark = () => {
+      if (!document.hidden) markRead(chat.key, newest);
+    };
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [chat.key, newest]);
+
+  const showToast = useCallback((text: string) => setToast({ id: Date.now(), text }), []);
+
   function openCamera() {
-    if (roomKey === undefined) return; // key still loading (a few ms)
-    if (roomKey === null) setUnlock({ then: () => setCameraOpen(true) });
+    if (mediaKey.unavailable) return showToast(t.noPartnerKey);
+    if (key === undefined) return; // key still loading (a few ms)
+    if (key === null) setUnlock({ then: () => setCameraOpen(true) });
     else setCameraOpen(true);
   }
 
-  async function handleUnlock(pin: string): Promise<boolean> {
-    if ((await computeRoomHash(session.roomName, pin)) !== session.roomHash) return false;
-    await setKey(await deriveRoomKey(session.roomName, pin));
+  async function handleUnlock(secret: string): Promise<boolean> {
+    if (!(await mediaKey.unlock(secret))) return false;
     const then = unlock?.then;
     setUnlock(null);
     then?.();
@@ -121,8 +169,8 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
   }
 
   async function handleSendMedia(media: OutgoingMedia, viewOnce: boolean, onProgress: (f: number) => void) {
-    if (!roomKey) throw new Error("no key");
-    await sendMedia(session.name, session.lang, media, viewOnce, roomKey, replyingTo, onProgress);
+    if (!key) throw new Error("no key");
+    await sendMedia(chat.myName, chat.lang, media, viewOnce, key, replyingTo, onProgress);
     setReplyingTo(null);
     setCameraOpen(false);
   }
@@ -134,28 +182,21 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
     inputRef.current?.focus();
   }, []);
 
-  const showToast = useCallback((text: string) => setToast({ id: Date.now(), text }), []);
-
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), 2600);
     return () => clearTimeout(timer);
   }, [toast]);
 
-  function changeLang(next: LangCode) {
-    sessionStore.set({ ...session, lang: next });
-    prefsStore.set({ ...prefsStore.get(), lang: next });
-  }
-
   async function copyInvite() {
-    const url = `${window.location.origin}/?room=${encodeURIComponent(session.roomName)}`;
+    if (!chat.roomName) return;
+    const url = `${window.location.origin}/?room=${encodeURIComponent(chat.roomName)}`;
     showToast((await copyText(url)) ? t.inviteCopied : t.copyFailed);
   }
 
   function leave() {
-    if (!window.confirm(t.leaveConfirm)) return;
-    void removePush(session.roomHash);
-    sessionStore.set(null);
+    if (!onLeave || !window.confirm(t.leaveConfirm)) return;
+    onLeave();
   }
 
   async function handleEnablePush() {
@@ -166,38 +207,39 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
   }
 
   function handleSend(text: string) {
-    send(session.name, text, session.lang, replyingTo).catch(() => showToast(t.sendFailed));
+    send(chat.myName, text, chat.lang, replyingTo).catch(() => showToast(t.sendFailed));
     setReplyingTo(null);
   }
+
+  const subtitle = !connected
+    ? t.connecting
+    : dm
+      ? // Own reading language is in the selector next to it; here it would read as the partner's.
+        (chat.partner ? `@${chat.partner.username}` : "")
+      : `${lang.flag} ${lang.label} · ${chat.myName}`;
 
   return (
     <div className="app-shell" data-testid="chat-screen">
       <header className="safe-top safe-x z-20 shrink-0 border-b border-white/[0.06] bg-bar">
-        <div className="flex h-14 items-center gap-1.5 pl-3 pr-1.5">
-          <div
-            aria-hidden="true"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#3a9bff] to-[#5e5ce6] text-[15px] font-semibold uppercase"
-          >
-            {session.roomName.trim().charAt(0) || "#"}
-          </div>
-          <div className="ml-1 min-w-0 flex-1">
+        <div className="flex h-14 items-center gap-1 pl-1 pr-1.5">
+          <IconButton label={t.back} onClick={onBack} testId="back">
+            <ArrowLeft className="h-5 w-5" />
+          </IconButton>
+          <ChatAvatar title={chat.title} dm={dm} seed={dm ? (chat.partner?.uid ?? chat.key) : chat.key} />
+          <div className="ml-1.5 min-w-0 flex-1">
             <h1 className="truncate text-[16px] font-semibold leading-tight" data-testid="room-title">
-              {session.roomName}
+              {chat.title}
             </h1>
-            <p className="truncate text-xs leading-tight text-muted">
-              {connected ? (
-                <>
-                  {lang.flag} {lang.label} · {session.name}
-                </>
-              ) : (
-                t.connecting
-              )}
+            <p className="truncate text-xs leading-tight text-muted" data-testid="chat-subtitle">
+              {subtitle}
             </p>
           </div>
-          <LanguageSelect variant="compact" value={session.lang} onChange={changeLang} label={t.changeLang} />
-          <IconButton label={t.copyInvite} onClick={copyInvite} testId="copy-invite">
-            <Link2 className="h-5 w-5" />
-          </IconButton>
+          <LanguageSelect variant="compact" value={chat.lang} onChange={onLangChange} label={t.changeLang} />
+          {!dm && (
+            <IconButton label={t.copyInvite} onClick={copyInvite} testId="copy-invite">
+              <Link2 className="h-5 w-5" />
+            </IconButton>
+          )}
           <IconButton
             label={muted ? t.muteOff : t.muteOn}
             testId="mute-toggle"
@@ -209,9 +251,11 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
           >
             {muted ? <BellOff className="h-5 w-5" /> : <Bell className="h-5 w-5" />}
           </IconButton>
-          <IconButton label={t.leave} onClick={leave} testId="leave">
-            <LogOut className="h-5 w-5" />
-          </IconButton>
+          {onLeave && (
+            <IconButton label={t.leave} onClick={leave} testId="leave">
+              <LogOut className="h-5 w-5" />
+            </IconButton>
+          )}
         </div>
         {!connected && (
           <p className="flex items-center gap-2 bg-amber-500/15 px-4 py-1.5 text-xs text-amber-200">
@@ -243,8 +287,8 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
         hasMore={hasMore}
         loadingOlder={loadingOlder}
         onLoadOlder={loadOlder}
-        targetLang={session.lang}
-        roomHash={session.roomHash}
+        targetLang={chat.lang}
+        chatKey={chat.key}
         uiLang={uiLang}
         t={t}
         onReply={handleReply}
@@ -261,8 +305,8 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
           replyingTo && (
             <ReplyBar
               quote={replyingTo}
-              targetLang={session.lang}
-              roomHash={session.roomHash}
+              targetLang={chat.lang}
+              chatKey={chat.key}
               onCancel={() => setReplyingTo(null)}
               cancelIcon={<X className="h-4 w-4" />}
               t={t}
@@ -271,11 +315,11 @@ export default function ChatScreen({ session }: { session: ChatSession }) {
         }
       />
 
-      {cameraOpen && roomKey && <CameraScreen t={t} onClose={() => setCameraOpen(false)} onSend={handleSendMedia} />}
+      {cameraOpen && key && <CameraScreen t={t} onClose={() => setCameraOpen(false)} onSend={handleSendMedia} />}
       {viewer && (
         <MediaViewer msg={viewer.msg} blob={viewer.blob} time={timeFmt.format(viewer.msg.timestamp)} t={t} onClose={() => setViewer(null)} />
       )}
-      {unlock && <UnlockSheet t={t} onCancel={() => setUnlock(null)} onUnlock={handleUnlock} />}
+      {unlock && <UnlockSheet t={t} kind={mediaKey.unlockKind} onCancel={() => setUnlock(null)} onUnlock={handleUnlock} />}
 
       {toast && (
         <div

@@ -42,7 +42,7 @@ export const MAX_CHUNKS = 16;
 
 /** Binds a chunk to its room, blob slot, kind, view-once flag and position (no swapping/truncating). */
 export interface ChunkContext {
-  roomHash: string;
+  chatKey: string;
   blobId: string;
   kind: MediaKind;
   viewOnce: boolean;
@@ -51,7 +51,7 @@ export interface ChunkContext {
 }
 
 function aad(c: ChunkContext) {
-  return enc.encode(`askimchat/media/v1|${c.roomHash}|${c.blobId}|${c.kind}|${c.viewOnce ? 1 : 0}|${c.index}|${c.count}`);
+  return enc.encode(`askimchat/media/v1|${c.chatKey}|${c.blobId}|${c.kind}|${c.viewOnce ? 1 : 0}|${c.index}|${c.count}`);
 }
 
 /** → "iv.ciphertext" (IV base64url, ciphertext incl. GCM tag as base64). */

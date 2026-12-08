@@ -7,7 +7,7 @@ import type { Strings } from "@/lib/i18n";
 import { preparePhoto, PhotoError } from "@/lib/imageCompress";
 import { MAX_MEDIA_BYTES, sniffMediaType } from "@/lib/media";
 import { useObjectUrl } from "@/lib/useObjectUrl";
-import type { OutgoingMedia } from "@/lib/useRoom";
+import type { OutgoingMedia } from "@/lib/useChat";
 import { MAX_VIDEO_SECONDS, prepareVideo, readVideoMeta, VideoError } from "@/lib/videoPrepare";
 
 type Facing = "user" | "environment";

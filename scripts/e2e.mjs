@@ -200,11 +200,11 @@ await waitForText(C, "<b>bold</b>");
 const xss = await C.page.evaluate(() => ({ fired: Boolean(window.__xss), imgs: document.querySelectorAll('[data-testid="message"] img').length }));
 check("XSS payload rendered as text (no <img>, no script)", !xss.fired && xss.imgs === 0);
 
-// 9) Leave room → back to join screen
+// 9) Leave room → back to the chat list, room removed from it
 await C.page.click('[data-testid="leave"]');
-await C.page.waitForSelector("#name");
-const stored = await C.page.evaluate(() => localStorage.getItem("polyglot_session"));
-check("leave room clears the session", stored === null);
+await C.page.waitForSelector('[data-testid="chat-list"]');
+const stored = await C.page.evaluate(() => ({ rooms: localStorage.getItem("polyglot_rooms"), active: localStorage.getItem("polyglot_active") }));
+check("leave room removes it from the chat list", stored.active === null && JSON.parse(stored.rooms ?? "[]").length === 0, JSON.stringify(stored));
 
 for (const s of [A, B, C]) {
   const relevant = s.errors.filter((e) => !/favicon/i.test(e));

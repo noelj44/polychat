@@ -4,7 +4,7 @@
  * videos recorded in the app's camera are always within them.
  */
 import { MAX_MEDIA_BYTES } from "./media";
-import type { OutgoingMedia } from "./useRoom";
+import type { OutgoingMedia } from "./useChat";
 
 export const MAX_VIDEO_SECONDS = 30;
 

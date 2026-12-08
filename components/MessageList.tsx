@@ -4,11 +4,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { ChevronDown, ChevronUp, Loader2, MessagesSquare } from "lucide-react";
 import MediaBubble from "./MediaBubble";
 import MessageBubble from "./MessageBubble";
-import type { ChatMessage, RoomStatus } from "@/lib/useRoom";
+import type { ChatMessage, RoomStatus } from "@/lib/useChat";
 import type { LangCode } from "@/lib/languages";
 import { UI_LOCALE, type Strings, type UiLang } from "@/lib/i18n";
+import { isDmKey } from "@/lib/chatKey";
 
 const GROUP_GAP_MS = 5 * 60 * 1000;
+/** Consecutive messages of the same author are grouped (1:1: same account on any device). */
+const author = (m: ChatMessage) => m.uid ?? m.senderId;
 
 type Item =
   | { type: "day"; key: string; label: string }
@@ -36,7 +39,7 @@ interface Props {
   loadingOlder: boolean;
   onLoadOlder: () => void;
   targetLang: LangCode;
-  roomHash: string;
+  chatKey: string;
   uiLang: UiLang;
   t: Strings;
   onReply?: (msg: ChatMessage) => void;
@@ -50,7 +53,7 @@ export default function MessageList({
   loadingOlder,
   onLoadOlder,
   targetLang,
-  roomHash,
+  chatKey,
   uiLang,
   t,
   onReply,
@@ -101,12 +104,12 @@ export default function MessageList({
       }
       const sameAsPrev =
         prev &&
-        prev.senderId === m.senderId &&
+        author(prev) === author(m) &&
         dayKey(prev.timestamp) === dk &&
         m.timestamp - prev.timestamp < GROUP_GAP_MS;
       const sameAsNext =
         next &&
-        next.senderId === m.senderId &&
+        author(next) === author(m) &&
         dayKey(next.timestamp) === dk &&
         next.timestamp - m.timestamp < GROUP_GAP_MS;
       out.push({ type: "msg", key: m.id, msg: m, first: !sameAsPrev, last: !sameAsNext });
@@ -221,7 +224,7 @@ export default function MessageList({
             <div className="m-auto flex max-w-xs flex-col items-center px-6 text-center">
               <MessagesSquare className="mb-3 h-10 w-10 text-white/25" aria-hidden="true" />
               <p className="font-semibold text-white/80">{t.emptyTitle}</p>
-              <p className="mt-1 text-sm text-muted">{t.emptyText}</p>
+              <p className="mt-1 text-sm text-muted">{isDmKey(chatKey) ? t.dmEmptyText : t.emptyText}</p>
             </div>
           )}
           {status === "ready" && hasMore && (
@@ -274,7 +277,7 @@ export default function MessageList({
                 last={item.last}
                 pending={pendingIds.has(item.msg.id)}
                 targetLang={targetLang}
-                roomHash={roomHash}
+                chatKey={chatKey}
                 time={timeFmt.format(item.msg.timestamp)}
                 t={t}
               />

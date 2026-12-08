@@ -5,7 +5,7 @@ import { Images, Volume2, VolumeX, X } from "lucide-react";
 import { ViewOnceIcon } from "./MediaBubble";
 import type { Strings } from "@/lib/i18n";
 import { useObjectUrl } from "@/lib/useObjectUrl";
-import type { ChatMessage } from "@/lib/useRoom";
+import type { ChatMessage } from "@/lib/useChat";
 
 /**
  * Fullscreen photo/video. View-once media (all videos) is already deleted on the server when

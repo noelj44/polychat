@@ -3,14 +3,19 @@ import type { NextConfig } from "next";
 const isProd = process.env.NODE_ENV === "production";
 
 // Firebase Realtime Database: WebSocket + long-polling fallback (script/iframe) on these hosts.
+// Firebase Auth (email + password): REST calls only, no popup/redirect frames.
 const emulatorHost = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST;
+const authEmulatorHost = process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST;
 const firebaseHosts = [
   "https://*.firebaseio.com",
   "wss://*.firebaseio.com",
   "https://*.firebasedatabase.app",
   "wss://*.firebasedatabase.app",
-  // Local E2E tests against the Firebase emulator only.
+  "https://identitytoolkit.googleapis.com",
+  "https://securetoken.googleapis.com",
+  // Local E2E tests against the Firebase emulators only.
   ...(emulatorHost ? [`http://${emulatorHost}`, `ws://${emulatorHost}`] : []),
+  ...(authEmulatorHost ? [`http://${authEmulatorHost}`] : []),
 ];
 
 const csp = [

@@ -6,7 +6,7 @@ import type { Strings } from "@/lib/i18n";
 import { colorFor } from "@/lib/nameColor";
 import { MEDIA_EMOJI } from "@/lib/mediaLabels";
 import { translator, type TranslationState } from "@/lib/translator";
-import type { ChatMessage, ReplyRef } from "@/lib/useRoom";
+import type { ChatMessage, ReplyRef } from "@/lib/useChat";
 
 type Quote = Pick<ReplyRef, "id" | "senderId" | "sender" | "text" | "sourceLang" | "mine" | "kind">;
 
@@ -16,7 +16,7 @@ const noTranslation = (): TranslationState | undefined => undefined;
  * Text of a quoted message in the reader's language: the translation of the original if it is
  * known (or loaded and translatable), otherwise the stored start of the original text.
  */
-function useQuoteText(quote: Quote, original: ChatMessage | undefined, targetLang: LangCode, roomHash: string, t: Strings) {
+function useQuoteText(quote: Quote, original: ChatMessage | undefined, targetLang: LangCode, chatKey: string, t: Strings) {
   const mediaKind = quote.kind ?? original?.media?.kind;
   const needsTranslation = !mediaKind && quote.sourceLang !== targetLang;
   const state = useSyncExternalStore(
@@ -26,9 +26,9 @@ function useQuoteText(quote: Quote, original: ChatMessage | undefined, targetLan
   );
   useEffect(() => {
     if (needsTranslation && original && !translator.get(original.id, targetLang, original.text)) {
-      translator.request(original, targetLang, roomHash);
+      translator.request(original, targetLang, chatKey);
     }
-  }, [needsTranslation, original, targetLang, roomHash]);
+  }, [needsTranslation, original, targetLang, chatKey]);
   if (mediaKind) return `${MEDIA_EMOJI[mediaKind]} ${mediaKind === "image" ? t.photo : t.video}`;
   return state?.status === "done" ? state.text : (original?.text ?? quote.text);
 }
@@ -38,7 +38,7 @@ export function BubbleQuote({
   quote,
   original,
   targetLang,
-  roomHash,
+  chatKey,
   inMine,
   onJump,
   t,
@@ -46,12 +46,12 @@ export function BubbleQuote({
   quote: Quote;
   original: ChatMessage | undefined;
   targetLang: LangCode;
-  roomHash: string;
+  chatKey: string;
   inMine: boolean;
   onJump?: (id: string) => void;
   t: Strings;
 }) {
-  const text = useQuoteText(quote, original, targetLang, roomHash, t);
+  const text = useQuoteText(quote, original, targetLang, chatKey, t);
   const accent = inMine ? "rgba(255,255,255,0.75)" : colorFor(quote.senderId);
   return (
     <button
@@ -82,19 +82,19 @@ export function BubbleQuote({
 export function ReplyBar({
   quote,
   targetLang,
-  roomHash,
+  chatKey,
   onCancel,
   cancelIcon,
   t,
 }: {
   quote: ChatMessage;
   targetLang: LangCode;
-  roomHash: string;
+  chatKey: string;
   onCancel: () => void;
   cancelIcon: ReactNode;
   t: Strings;
 }) {
-  const text = useQuoteText(quote, quote, targetLang, roomHash, t);
+  const text = useQuoteText(quote, quote, targetLang, chatKey, t);
   const accent = quote.mine ? "#0a84ff" : colorFor(quote.senderId);
   return (
     <div className="mb-2 flex items-center gap-2" data-testid="reply-bar">

@@ -4,6 +4,10 @@ import type { LangCode } from "./languages";
 import { HttpError, postWithToken } from "./appToken";
 import { readCachedTranslation, writeCachedTranslation } from "./translationCache";
 import { takeSwTranslation } from "./swTranslations";
+import { dmIdOf, isDmKey } from "./chatKey";
+
+/** The API rate-limits per chat: rooms by hash, 1:1 chats by id. */
+const chatRef = (key: string) => (isDmKey(key) ? { dmId: dmIdOf(key) } : { roomHash: key });
 
 export type TranslationState =
   | { status: "pending" }
@@ -15,7 +19,7 @@ interface Job {
   text: string;
   sourceLang: LangCode;
   targetLang: LangCode;
-  roomHash: string;
+  chatKey: string;
   attempt: number;
 }
 
@@ -74,7 +78,7 @@ class Translator {
   request(
     msg: { id: string; text: string; sourceLang: LangCode },
     targetLang: LangCode,
-    roomHash: string,
+    chatKey: string,
     force = false,
   ) {
     if (msg.sourceLang === targetLang) return; // same language → never call the API
@@ -88,7 +92,7 @@ class Translator {
       text: msg.text,
       sourceLang: msg.sourceLang,
       targetLang,
-      roomHash,
+      chatKey,
       attempt: 0,
     });
     this.pump();
@@ -140,7 +144,7 @@ class Translator {
       text: job.text,
       sourceLang: job.sourceLang,
       targetLang: job.targetLang,
-      roomHash: job.roomHash,
+      ...chatRef(job.chatKey),
     });
     if (!res.ok) throw new HttpError(res.status, Number(res.headers.get("retry-after") ?? 0));
     const data = (await res.json()) as { translation?: unknown };

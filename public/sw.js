@@ -7,7 +7,7 @@
  * Push: shows a notification for every push message (required on iOS) and hands the
  * translated text to the app via Cache Storage, so it isn't translated a second time.
  */
-const VERSION = "v4"; // bump → old caches (incl. old icons) are dropped on activate
+const VERSION = "v5"; // bump → old caches (incl. old icons) are dropped on activate
 const SHELL_CACHE = `polyglot-shell-${VERSION}`;
 const ASSET_CACHE = `polyglot-assets-${VERSION}`;
 const TRANSLATION_CACHE = "polyglot-tr"; // read by the app (lib/swTranslations.ts); kept across versions
@@ -164,15 +164,21 @@ self.addEventListener("push", (event) => {
   event.waitUntil(showPush(event.data));
 });
 
+// Tapping a notification opens its chat: the running app gets a message, a cold start ?open=<tag>.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const data = event.notification.data || {};
+  const room = typeof data.room === "string" && /^[A-Za-z0-9]{16}$/.test(data.room) ? data.room : null;
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of windows) {
-        if (new URL(client.url).origin === self.location.origin && "focus" in client) return client.focus();
+        if (new URL(client.url).origin === self.location.origin && "focus" in client) {
+          if (room) client.postMessage({ type: "open-chat", room });
+          return client.focus();
+        }
       }
-      return self.clients.openWindow("/");
+      return self.clients.openWindow(room ? `/?open=${room}` : "/");
     })(),
   );
 });

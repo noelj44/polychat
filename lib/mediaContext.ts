@@ -1,13 +1,13 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import type { ChatMessage } from "./useRoom";
+import type { ChatMessage } from "./useChat";
 
 /** Room-wide media state for the message bubbles (avoids threading it through the list). */
 export interface MediaCtx {
-  roomHash: string;
+  chatKey: string;
   /** undefined = still loading, null = not on this device (PIN needed). */
-  roomKey: CryptoKey | null | undefined;
+  mediaKey: CryptoKey | null | undefined;
   /** View-once media that has been opened (by anyone). */
   openedIds: ReadonlySet<string>;
   openViewer: (msg: ChatMessage, blob: Blob) => void;
