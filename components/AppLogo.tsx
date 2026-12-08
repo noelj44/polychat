@@ -1,13 +1,11 @@
-import { FLAG_RED, INNER, OUTER, STAR_POINTS } from "@/lib/flagArt";
+import { BRAND_BG, BRAND_FG, MARK_PATH } from "@/lib/brandMark";
 
-/** App mark: Turkish flag emblem (same artwork as the generated PWA icons). */
+/** App mark: two facing speech bubbles, overlap cut out (same artwork as the generated PWA icons). */
 export default function AppLogo({ className = "" }: { className?: string }) {
   return (
     <svg viewBox="0 0 512 512" className={className} aria-hidden="true">
-      <rect width="512" height="512" rx="116" fill={FLAG_RED} />
-      <circle {...OUTER} fill="#fff" />
-      <circle {...INNER} fill={FLAG_RED} />
-      <polygon points={STAR_POINTS} fill="#fff" />
+      <rect width="512" height="512" rx="116" fill={BRAND_BG} />
+      <path d={MARK_PATH} fill={BRAND_FG} fillRule="evenodd" />
     </svg>
   );
 }

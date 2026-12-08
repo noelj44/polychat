@@ -7,7 +7,7 @@
  * Push: shows a notification for every push message (required on iOS) and hands the
  * translated text to the app via Cache Storage, so it isn't translated a second time.
  */
-const VERSION = "v3"; // bump → old caches (incl. old icons) are dropped on activate
+const VERSION = "v4"; // bump → old caches (incl. old icons) are dropped on activate
 const SHELL_CACHE = `polyglot-shell-${VERSION}`;
 const ASSET_CACHE = `polyglot-assets-${VERSION}`;
 const TRANSLATION_CACHE = "polyglot-tr"; // read by the app (lib/swTranslations.ts); kept across versions

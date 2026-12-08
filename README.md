@@ -1,4 +1,6 @@
-# PolyChat 💬
+<img src="public/icon-192.png" width="64" alt="PolyChat-Icon">
+
+# PolyChat
 
 **Echtzeit-Chat, in dem alle in ihrer eigenen Sprache schreiben und die Nachrichten der anderen automatisch übersetzt lesen.** Installierbare PWA ohne Konto und ohne Telefonnummer: Raum-Name und PIN genügen.
 
