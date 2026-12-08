@@ -123,6 +123,9 @@ await expect("text + media in one message denied", { path: msgPath, method: "POS
 await expect("message without text and media denied", { path: msgPath, method: "POST", body: { ...valid(), text: undefined } }, false);
 await expect("absurd media size denied", { path: msgPath, method: "POST", body: mediaMsg(photo, { w: 99999 }) }, false);
 await expect("extra media field denied", { path: msgPath, method: "POST", body: mediaMsg(photo, { url: "https://evil.example/x.jpg" }) }, false);
+await expect("gallery photo accepted", { path: msgPath, method: "POST", body: mediaMsg(photo, { gallery: true }) }, true);
+await expect("gallery flag false denied (omit instead)", { path: msgPath, method: "POST", body: mediaMsg(photo, { gallery: false }) }, false);
+await expect("non-boolean gallery flag denied", { path: msgPath, method: "POST", body: mediaMsg(photo, { gallery: "yes" }) }, false);
 
 // An aborted upload (chunks, no metadata yet) can be cleaned up.
 const aborted = hex32();
@@ -139,6 +142,7 @@ const videoMsg = (over = {}) => mediaMsg(clip, { kind: "video", dur: 12.4, viewO
 await expect("video message accepted", { path: msgPath, method: "POST", body: videoMsg() }, true);
 await expect("mirrored front-camera video accepted", { path: msgPath, method: "POST", body: videoMsg({ mirror: true }) }, true);
 await expect("non-boolean mirror flag denied", { path: msgPath, method: "POST", body: videoMsg({ mirror: "yes" }) }, false);
+await expect("gallery video accepted", { path: msgPath, method: "POST", body: videoMsg({ gallery: true }) }, true);
 await expect("mirror flag on a photo denied", { path: msgPath, method: "POST", body: mediaMsg(photo, { mirror: true }) }, false);
 await expect("video claimed as saved denied", { path: msgPath, method: "POST", body: videoMsg({ viewOnce: false }) }, false);
 await expect("video without duration denied", { path: msgPath, method: "POST", body: videoMsg({ dur: undefined }) }, false);

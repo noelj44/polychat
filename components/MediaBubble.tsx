@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AlertCircle, Clock, ImageOff, Loader2, Lock, Reply, RotateCw } from "lucide-react";
+import { AlertCircle, Clock, ImageOff, Images, Loader2, Lock, Reply, RotateCw } from "lucide-react";
 import { BubbleQuote } from "./ReplyQuote";
 import type { Strings } from "@/lib/i18n";
 import type { LangCode } from "@/lib/languages";
@@ -216,6 +216,15 @@ function MediaBubble({ msg, quoted, first, last, pending, targetLang, time, t, o
           style={{ aspectRatio: ratio }}
         >
           {content}
+          {media.gallery && !locked && (
+            <span
+              className="pointer-events-none absolute left-2 top-1.5 flex items-center gap-1 rounded-full bg-black/45 px-1.5 py-px text-[11px] leading-4 text-white/90"
+              data-testid="gallery-badge"
+            >
+              <Images className="h-3 w-3" aria-hidden="true" />
+              {t.fromGallery}
+            </span>
+          )}
           <span className="pointer-events-none absolute bottom-1.5 right-2 rounded-full bg-black/45 px-1.5 py-px text-[11px] leading-4 text-white/90">
             {footer}
           </span>

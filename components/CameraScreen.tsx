@@ -332,10 +332,10 @@ function CameraView({
     setError(null);
     try {
       if (file.type.startsWith("video/")) {
-        onCaptured(await prepareVideo(file));
+        onCaptured({ ...(await prepareVideo(file)), gallery: true });
       } else {
         const photo = await preparePhoto(file);
-        onCaptured({ kind: "image", bytes: photo.bytes, w: photo.w, h: photo.h });
+        onCaptured({ kind: "image", bytes: photo.bytes, w: photo.w, h: photo.h, gallery: true });
       }
     } catch (err) {
       setError(errorText(err, t));

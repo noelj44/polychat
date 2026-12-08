@@ -45,6 +45,8 @@ export interface ChatMedia {
   dur?: number;
   /** Front-camera video: shown mirrored, like the live preview (videos only). */
   mirror?: boolean;
+  /** Picked from the device gallery instead of captured live (set by the sender's app; a hint, not proof). */
+  gallery?: boolean;
 }
 
 export interface ChatMessage {
@@ -69,6 +71,8 @@ export interface OutgoingMedia {
   dur?: number;
   /** Recorded with the front camera → play mirrored. */
   mirror?: boolean;
+  /** Picked from the gallery (shown to the recipient as "From gallery"). */
+  gallery?: boolean;
 }
 
 /** Characters of the quoted text stored with a reply (whole code points → always a prefix). */
@@ -100,6 +104,7 @@ function parseMedia(v: unknown): ChatMedia | null {
     h: m.h,
     viewOnce: m.viewOnce,
     ...(m.kind === "video" ? { dur: m.dur as number, ...(m.mirror === true ? { mirror: true } : {}) } : {}),
+    ...(m.gallery === true ? { gallery: true } : {}),
   };
 }
 
@@ -357,6 +362,7 @@ export function useRoom(roomHash: string) {
             ...(media.kind === "video"
               ? { dur: Math.min(31, Math.max(0.1, Math.round((media.dur ?? 0.1) * 10) / 10)), ...(media.mirror ? { mirror: true } : {}) }
               : {}),
+            ...(media.gallery ? { gallery: true } : {}),
           },
           sourceLang,
           timestamp: serverTimestamp(),

@@ -52,6 +52,9 @@
               "mirror": {
                 ".validate": "newData.isBoolean() && newData.parent().child('kind').val() == 'video'"
               },
+              "gallery": {
+                ".validate": "newData.isBoolean() && newData.val() == true"
+              },
               "$other": {
                 ".validate": false
               }

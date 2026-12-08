@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Volume2, VolumeX, X } from "lucide-react";
+import { Images, Volume2, VolumeX, X } from "lucide-react";
 import { ViewOnceIcon } from "./MediaBubble";
 import type { Strings } from "@/lib/i18n";
 import { useObjectUrl } from "@/lib/useObjectUrl";
@@ -71,6 +71,12 @@ export default function MediaViewer({ msg, blob, time, t, onClose }: { msg: Chat
           <p className="flex items-center gap-1.5 text-[12px] text-white/70">
             {viewOnce && <ViewOnceIcon className="h-4 w-4" />}
             {viewOnce ? `${t.viewOnceMode} · ` : ""}
+            {media.gallery && (
+              <span className="flex items-center gap-1" data-testid="gallery-label">
+                <Images className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.fromGallery} ·
+              </span>
+            )}
             {time}
           </p>
         </div>
