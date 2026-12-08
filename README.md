@@ -1,10 +1,41 @@
-# AşkımChat 💬🇹🇷
+# PolyChat 💬
 
-Echtzeit-Chat als installierbare PWA (Icon: türkische Flagge). Jeder schreibt in seiner Sprache, alle anderen lesen automatisch übersetzt. Technischer Projektname: `polyglot-chat`.
+**Echtzeit-Chat, in dem alle in ihrer eigenen Sprache schreiben und die Nachrichten der anderen automatisch übersetzt lesen.** Installierbare PWA ohne Konto und ohne Telefonnummer: Raum-Name und PIN genügen.
 
 **Live:** https://polyglot-chat-sf42.vercel.app
 
-**Schwerpunkt Deutsch ↔ Türkisch:** eigene türkische Oberfläche. Türkisch ohne Sonderzeichen („nasilsin“) und deutsch-türkisch gemischte Sätze werden verstanden. Anreden und Redewendungen („abi“, „inşallah“, „geçmiş olsun“) bleiben sinngemäß erhalten. Deutsche Behördenbegriffe stehen im Türkischen zusätzlich in Klammern, z. B. „Yabancılar Dairesi (Ausländeramt)“.
+<p>
+  <img src="docs/screenshots/chat-de.png" width="24%" alt="Chat aus Sicht der deutschsprachigen Person">
+  <img src="docs/screenshots/chat-tr.png" width="24%" alt="Derselbe Chat auf Türkisch">
+  <img src="docs/screenshots/camera.png" width="24%" alt="Kamera: Tippen für Foto, Halten für Video, Blitz und Kamerawechsel">
+  <img src="docs/screenshots/preview.png" width="24%" alt="Vorschau vor dem Senden: Einmal-Ansicht oder im Chat speichern">
+</p>
+
+## Highlights
+
+- **Übersetzung pro Leser:** Jede Nachricht erscheint bei allen in ihrer Sprache (13 Sprachen), auch in Gruppen mit mehreren Sprachen und in den Push-Mitteilungen.
+- **Schwerpunkt Deutsch ↔ Türkisch:** eigene türkische Oberfläche. Türkisch ohne Sonderzeichen („nasilsin“) und deutsch-türkisch gemischte Sätze werden verstanden. Anreden und Redewendungen („abi“, „inşallah“, „geçmiş olsun“) bleiben sinngemäß erhalten. Deutsche Behördenbegriffe stehen im Türkischen zusätzlich in Klammern, z. B. „Yabancılar Dairesi (Ausländeramt)“.
+- **Raum + PIN statt Konto:** Der Browser berechnet `SHA-256(Raum + PIN)`. Die Datenbank kennt weder Raum-Namen noch PIN.
+- **Fotos und Videos Ende-zu-Ende-verschlüsselt** mit Snapchat-artiger Kamera (Tippen = Foto, Halten = Video, Ringblitz, Galerie). Die Einmal-Ansicht erzwingen die Datenbank-Rules, nicht nur die App.
+- **Antworten per Wischen** mit Zitat in der Sprache des Lesers.
+- **0 € Betrieb:** Firebase Spark, Gemini Free Tier, Vercel Hobby, ohne hinterlegte Zahlungsmethode.
+
+## Architektur
+
+```mermaid
+flowchart LR
+  A["Browser · Next.js-PWA<br/>Web Crypto (AES-GCM, PBKDF2)"] -- "Nachrichten, verschlüsselte Medien<br/>(Security Rules = Zugriffskontrolle)" --> DB[("Firebase<br/>Realtime Database")]
+  A -- "/api/translate<br/>/api/push/notify" --> S["Vercel Functions<br/>(Token, Rate-Limits)"]
+  S --> G["Gemini API"]
+  S -- "Web Push (VAPID, RFC 8291)" --> P["Push-Dienste<br/>Apple · Google · Mozilla"]
+  S -- "liest Nachricht selbst" --> DB
+```
+
+- **Datenbank direkt vom Client, abgesichert durch Rules:** Clients schreiben direkt in die Realtime Database. Die Security Rules validieren jedes Feld (Schema, Server-Zeitstempel, append-only, gefälschte Zitate unmöglich, Medien nur mit passenden Metadaten).
+- **Übersetzung nur serverseitig:** Der Gemini-Key verlässt nie den Server. Kurzlebige HMAC-Tokens, Origin-Prüfung und Rate-Limits pro IP, Raum und global schützen das Gratis-Kontingent.
+- **Push ohne Cloud Functions:** Der Absender stößt `/api/push/notify` an. Der Server liest die Nachricht selbst aus der Datenbank, übersetzt pro Empfänger und verschickt sie Ende-zu-Ende-verschlüsselt an die Push-Dienste (nur bekannte Hosts, SSRF-Schutz).
+
+## Technik
 
 - Next.js 16 (App Router, TypeScript) · Tailwind CSS 4 · lucide-react
 - Firebase Realtime Database (Spark-Tarif, 0 €) für Live-Nachrichten
@@ -12,6 +43,17 @@ Echtzeit-Chat als installierbare PWA (Icon: türkische Flagge). Jeder schreibt i
   - `gemini-2.5-flash` ist für neu angelegte Google-Projekte nicht mehr verfügbar (HTTP 404, Stand 12/2026). Daher gilt die Kette `gemini-3.5-flash-lite` → `gemini-flash-lite-latest` → `gemini-flash-latest`, per `GEMINI_MODEL` überschreibbar.
 - Web Push (VAPID, `web-push`) für Mitteilungen bei neuen Nachrichten, ohne Firebase Cloud Functions (die bräuchten den Blaze-Tarif)
 - Hosting auf Vercel (Hobby, 0 €)
+
+## Qualitätssicherung
+
+Rund 330 automatisierte Prüfungen, lokal gegen Firebase-Emulator, Gemini-Mock und einen nachgebauten Push-Dienst:
+
+- **Security Rules** (117 Prüfungen): Schema, append-only, Einmal-Ansicht, Medien-Metadaten, gefälschte Zitate
+- **API-Sicherheit:** Origin, Token, Größenlimits, Rate-Limits
+- **Playwright-E2E** mit mehreren Browser-Sessions in verschiedenen Sprachen, echten Touch-Gesten und Fake-Kamera (Foto, Video, Einmal-Ansicht, Entschlüsselung)
+- **Push:** Der Test-Push-Dienst entschlüsselt die echten Payloads und prüft die VAPID-Signatur.
+
+> **English summary:** PolyChat is a real-time chat PWA where everyone writes in their own language and reads everyone else's messages machine-translated (focus: German ↔ Turkish). No accounts or phone numbers: a room name and PIN are all it takes. Built with Next.js 16, Firebase Realtime Database (security rules as the only access control), server-side Gemini translation, Web Push in each recipient's language, and end-to-end encrypted photos/videos with server-enforced view-once. Runs entirely on free tiers.
 
 ---
 
@@ -179,9 +221,9 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
   -keyout key.pem -out cert.pem -subj /CN=localhost -addext subjectAltName=DNS:localhost
 node scripts/mock-push.mjs cert.pem key.pem 9998 &
 # Build/Start wie oben, zusätzlich mit Test-Schlüsseln aus `npx web-push generate-vapid-keys`:
-#   NEXT_PUBLIC_VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=https://askimchat.test
+#   NEXT_PUBLIC_VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=https://polychat.test
 #   PUSH_TEST_ENDPOINT_HOST=localhost:9998 NODE_EXTRA_CA_CERTS=cert.pem
-NODE_EXTRA_CA_CERTS=cert.pem NEXT_PUBLIC_VAPID_PUBLIC_KEY=… VAPID_SUBJECT=https://askimchat.test \
+NODE_EXTRA_CA_CERTS=cert.pem NEXT_PUBLIC_VAPID_PUBLIC_KEY=… VAPID_SUBJECT=https://polychat.test \
   node scripts/test-push.mjs http://localhost:3000
 ```
 

@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "AşkımChat",
-    short_name: "AşkımChat",
+    name: "PolyChat",
+    short_name: "PolyChat",
     description: "Chat mit Live-Übersetzung Deutsch ↔ Türkçe – jeder schreibt und liest in seiner Sprache.",
     start_url: "/",
     scope: "/",

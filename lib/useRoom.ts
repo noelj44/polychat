@@ -140,7 +140,7 @@ export type RoomStatus = "loading" | "ready" | "error";
 /** Newest messages kept live; older ones are fetched page by page on scroll-up. */
 const LIVE_LIMIT = 200;
 const PAGE_SIZE = 200;
-const BASE_TITLE = "AşkımChat";
+const BASE_TITLE = "PolyChat";
 
 let hiddenUnread = 0;
 function bumpTitle() {

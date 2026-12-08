@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import "./globals.css";
 
-const APP_NAME = "AşkımChat";
+const APP_NAME = "PolyChat";
 const APP_DESCRIPTION = "Chat mit Live-Übersetzung Deutsch ↔ Türkçe – jeder schreibt und liest in seiner Sprache.";
 
 export const metadata: Metadata = {

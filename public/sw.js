@@ -1,4 +1,4 @@
-/* AşkımChat – Service Worker
+/* PolyChat – Service Worker
  *
  * Caches only the app shell (HTML, hashed Next.js assets, icons, manifest).
  * NEVER cached: /api/* (translations, tokens) and any cross-origin traffic
@@ -126,7 +126,7 @@ async function showPush(data) {
   const id = str(msg.id, 40);
   const lang = /^[a-z]{2}$/.test(msg.lang) ? msg.lang : "";
   const body = str(msg.body, 4000);
-  const title = str(msg.title, 60) || "AşkımChat";
+  const title = str(msg.title, 60) || "PolyChat";
 
   if (msg.full === true && id && lang && body) {
     try {
